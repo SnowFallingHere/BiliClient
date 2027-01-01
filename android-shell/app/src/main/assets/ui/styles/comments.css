@@ -211,6 +211,33 @@
   }
   .comment-detail[hidden] { display: none; }
   .comment-detail.show { transform: translateX(0); }
+  /* 评论详情打开时：视频与弹幕栏置顶常驻，详情内容从下方独立滚动 */
+  .comment-detail.with-pinned-video {
+    top: var(--pinned-video-top, 0px);
+    box-shadow: 0 -1px 0 var(--border);
+  }
+  .video-overlay.detail-pinned {
+    z-index: 315;
+    background: transparent;
+    pointer-events: none;
+  }
+  .video-overlay.detail-pinned .vp-scroll { overflow: hidden; pointer-events: none; }
+  .video-overlay.detail-pinned .vp-player { pointer-events: auto; }
+  .video-overlay.detail-pinned .vp-content { pointer-events: none; background: transparent !important; }
+  .video-overlay.detail-pinned .vp-content > :not(.dm-bar) {
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  .video-overlay.detail-pinned .dm-bar {
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+  .video-overlay.detail-pinned .vp-ambient-layer,
+  .video-overlay.detail-pinned .vp-back,
+  .video-overlay.detail-pinned .vp-more-btn,
+  .video-overlay.detail-pinned .vp-plugin-entries,
+  .video-overlay.detail-pinned .vp-mini-bar,
+  .video-overlay.detail-pinned .vp-float-comments { display: none !important; }
   .detail-header {
     flex-shrink: 0; height: 48px;
     display: flex; align-items: center; gap: 8px;

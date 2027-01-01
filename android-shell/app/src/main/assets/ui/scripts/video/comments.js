@@ -1114,8 +1114,46 @@ var detailReplies = document.getElementById('detailReplies');
 var detailCount = document.getElementById('detailCount');
 var detailBack = document.getElementById('detailBack');
 var detailRootRpid = null;
+var commentDetailPinned = false;
+var commentDetailPrevScroll = 0;
+
+/* 普通视频页打开评论详情：把播放器与弹幕栏置顶常驻，详情从它们下方滚动 */
+function pinVideoForCommentDetail() {
+  if (commentDetailPinned) return;
+  if (!state.overlayOpen || state.flowCommentCtx) return;
+  var vo = document.getElementById('videoOverlay');
+  if (!vo || vo.hidden) return;
+  if (typeof player !== 'undefined' && player && player.fullscreen) return;
+  if (typeof overlayScroll === 'undefined' || !overlayScroll) return;
+  if (typeof vpPlayerWrap === 'undefined' || !vpPlayerWrap) return;
+  commentDetailPrevScroll = overlayScroll.scrollTop || 0;
+  overlayScroll.scrollTop = 0;
+  vo.classList.add('detail-pinned');
+  commentDetail.classList.add('with-pinned-video');
+  commentDetailPinned = true;
+  var topPx = 0;
+  try {
+    var pr = vpPlayerWrap.getBoundingClientRect();
+    var dm = document.querySelector('#videoOverlay .dm-bar');
+    var dr = dm ? dm.getBoundingClientRect() : null;
+    if (dr && dr.bottom > pr.bottom) topPx = dr.bottom;
+    else if (dr && dr.height > 0) topPx = pr.bottom;
+    else topPx = pr.bottom;
+  } catch (e) {}
+  commentDetail.style.setProperty('--pinned-video-top', Math.max(0, Math.round(topPx)) + 'px');
+}
+function unpinVideoFromCommentDetail() {
+  if (!commentDetailPinned) return;
+  commentDetailPinned = false;
+  var vo = document.getElementById('videoOverlay');
+  if (vo) vo.classList.remove('detail-pinned');
+  commentDetail.classList.remove('with-pinned-video');
+  try { commentDetail.style.removeProperty('--pinned-video-top'); } catch (e) {}
+  try { if (typeof overlayScroll !== 'undefined' && overlayScroll) overlayScroll.scrollTop = commentDetailPrevScroll || 0; } catch (e) {}
+}
 
 function closeCommentDetail(immediate) {
+  unpinVideoFromCommentDetail();
   if (!state.detailOpen) return false;
   state.detailOpen = false;
   if (detailBadgeObserver) detailBadgeObserver.disconnect();
@@ -1140,6 +1178,7 @@ function openCommentDetail(rootRpid) {
   commentDetail.hidden = false;
   void commentDetail.offsetWidth;
   commentDetail.classList.add('show');
+  pinVideoForCommentDetail();
   detailScroll.scrollTop = 0;
   detailRoot.innerHTML = '';
   detailRoot.appendChild(renderCommentItem(root));

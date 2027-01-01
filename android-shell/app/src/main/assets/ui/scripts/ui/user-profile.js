@@ -502,6 +502,10 @@ function openUserProfilePage(mid, opts) {
   mid = String(mid == null ? '' : mid).trim();
   if (!/^\d+$/.test(mid)) return;
   opts = opts || {};
+  /* 进入他人主页时暂停视频（从评论区/评论详情进入同样生效，返回后保持暂停） */
+  try {
+    if (typeof videoEl !== 'undefined' && videoEl && !videoEl.paused) videoEl.pause();
+  } catch (e) {}
   try { closePluginMenu && closePluginMenu(); } catch (e) {}
   try { closePluginDock && closePluginDock(); } catch (e) {}
   var st = upProfileState;

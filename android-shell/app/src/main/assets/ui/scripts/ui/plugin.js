@@ -1,13 +1,7 @@
 /* ============ 插件系统（内置插件默认安装，可启用 / 停用 / 删除） ============ */
 var PLUGIN_STATE_KEY = 'bili_plugins_v1';
-var BUILTIN_PLUGINS = [
-  {
-    id: 'bili-collection-manager',
-    name: 'B站合集列表管理器',
-    desc: '合集 / 分P 列表管理、列表顺序连播、强制归零、偏好列表（内置插件，可按需启用或删除）',
-    file: 'plugins/bili_collection_manager.js'
-  }
-];
+/* 安装包不内置任何插件；插件框架保留，后续如有插件可按需加载/启用 */
+var BUILTIN_PLUGINS = [];
 var pluginState = (function () {
   try { return JSON.parse(localStorage.getItem(PLUGIN_STATE_KEY) || '{}') || {}; } catch (e) { return {}; }
 })();
@@ -795,6 +789,7 @@ function settingsCardHtml() {
     '<div class="setting-row" id="pageBgSettings" style="margin-top:4px">' + pageBgRowsHtml() + '</div>' +
     '<div class="settings-subtitle">插件</div>' +
     '<div class="setting-row" id="pluginSettings" style="margin-top:4px">' + pluginRowsHtml() + '</div>' +
+    '<div class="setting-tip">安装包不内置插件，仅保留插件加载框架</div>' +
     '<div class="settings-subtitle">账号</div>' +
     '<div class="setting-row" style="margin-top:4px">' +
       '<button type="button" class="profile-action" id="accountBtn" style="width:100%">账号管理 · 退出登录</button>' +
