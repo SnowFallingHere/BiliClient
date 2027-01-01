@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 自定义主题：把系统默认的青绿色强调色换成应用的粉色，避免 WebView 焦点/边缘效果出现青绿块 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#FB7299</item>
+        <item name="android:colorPrimaryDark">#12141A</item>
+        <item name="android:colorAccent">#FB7299</item>
+        <item name="android:colorControlHighlight">#33FB7299</item>
+        <item name="android:colorEdgeEffect">#FB7299</item>
+        <item name="android:windowBackground">#0F1114</item>
+    </style>
+</resources>

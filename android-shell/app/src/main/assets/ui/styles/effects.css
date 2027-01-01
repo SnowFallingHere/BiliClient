@@ -1,0 +1,481 @@
+﻿  /* ---------------- 按页面背景 + 实时调整编辑器 ---------------- */
+  #app { position: relative; z-index: 1; }
+  .page-bg-layer {
+    position: fixed; inset: 0; overflow: hidden; pointer-events: none;
+    z-index: 0; background: #000;
+  }
+  .page-bg-layer[hidden] { display: none; }
+  .page-bg-img {
+    position: absolute; left: 50%; top: 50%;
+    width: 100%; height: 100%; object-fit: cover;
+    transform-origin: center center;
+    user-select: none; -webkit-user-select: none;
+  }
+  .page-bg-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0); }
+  .search-page.bg-transparent { background: transparent; }
+  .bg-editor-mask {
+    position: fixed; inset: 0; z-index: 230;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center;
+    padding: 14px;
+  }
+  .bg-editor-mask[hidden] { display: none; }
+  .bg-editor {
+    width: 100%; max-width: 390px;
+    max-height: calc(100vh - 28px); overflow-y: auto;
+    background: var(--surface); color: var(--text);
+    border-radius: 16px; padding: 12px 14px 14px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+  }
+  .bg-editor-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .bg-editor-head span { font-size: 14px; font-weight: 600; }
+  .bg-editor-preview {
+    position: relative; width: 100%; aspect-ratio: 16 / 10;
+    border-radius: 10px; overflow: hidden; background: var(--surface-2);
+  }
+  .bg-editor-preview img {
+    position: absolute; left: 50%; top: 50%;
+    width: 100%; height: 100%; object-fit: cover;
+    transform-origin: center center;
+  }
+  .bg-editor-preview img[hidden] { display: none; }
+  .bg-editor-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0); }
+  .bg-editor-source { display: flex; gap: 6px; margin: 10px 0 6px; }
+  .bg-editor-source input[type="url"] {
+    flex: 1; min-width: 0; height: 34px; padding: 0 9px;
+    border: 1px solid var(--border); border-radius: 9px;
+    background: var(--surface-2); color: var(--text); font-size: 12px;
+  }
+  .bg-editor-source button {
+    flex-shrink: 0; height: 34px; padding: 0 10px;
+    border: none; border-radius: 9px;
+    background: var(--surface-2); color: var(--text); font-size: 12px;
+  }
+  .bg-editor-row { display: flex; align-items: center; gap: 8px; height: 30px; font-size: 12px; color: var(--text-2); }
+  .bg-editor-row span:first-child { width: 32px; flex-shrink: 0; }
+  .bg-editor-row input[type="range"] {
+    flex: 1; min-width: 0; height: 18px;
+    -webkit-appearance: auto; appearance: auto; accent-color: var(--accent);
+    /* 下滑时竖向手势让给页面滚动，仅横向拖动调值，避免误触滑块 */
+    touch-action: pan-y;
+  }
+  .bg-editor-row em { width: 42px; text-align: right; font-style: normal; color: var(--sub); flex-shrink: 0; }
+  .bg-editor-gifrow input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent); flex-shrink: 0; }
+  .bg-editor-gifrow span { flex: 1; min-width: 0; }
+  .bg-editor-gifrow[hidden] { display: none; }
+  .bg-editor-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .bg-btn {
+    flex: 1; height: 38px; border: none; border-radius: 10px;
+    background: var(--surface-2); color: var(--text-2); font-size: 13px; font-weight: 500;
+  }
+  .bg-btn.primary { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+  .bg-btn.danger { color: #e05a5a; }
+
+  /* ---------------- 设置里的外观控件 ---------------- */
+  .settings-subtitle { font-size: 12.5px; color: var(--sub); padding: 12px 2px 4px; border-top: 1px solid var(--border); margin-top: 10px; }
+  .plugin-row { display: flex; align-items: center; gap: 8px; padding: 9px 2px; border-bottom: 1px solid var(--border); }
+  .plugin-row:last-child { border-bottom: none; }
+  .plugin-main { flex: 1; min-width: 0; }
+  .plugin-name { font-size: 13px; color: var(--text); font-weight: 600; }
+  .plugin-desc { font-size: 11px; color: var(--sub); margin-top: 2px; line-height: 1.4; }
+  .plugin-del {
+    height: 28px; padding: 0 10px; flex-shrink: 0;
+    border: none; border-radius: 8px;
+    background: var(--surface-2); color: var(--sub);
+    font-size: 12px;
+  }
+  .plugin-del:active { opacity: 0.7; }
+  .setting-range-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
+  .setting-range-row input[type="range"] {
+    flex: 1; min-width: 0; height: 18px;
+    -webkit-appearance: auto; appearance: auto; accent-color: var(--accent);
+    /* 下滑时竖向手势让给页面滚动，仅横向拖动调值，避免误触滑块 */
+    touch-action: pan-y;
+  }
+  .setting-range-row input[type="color"] { width: 34px; height: 26px; padding: 0; border: none; background: transparent; }
+  .bg-page-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .bg-page-row:last-child { border-bottom: none; }
+  .bg-page-row .bg-page-name { flex: 1; font-size: 13px; color: var(--text-2); }
+  .bg-page-row .bg-page-state { font-size: 11px; color: var(--sub); }
+  .bg-page-row button {
+    height: 30px; padding: 0 10px; border: none; border-radius: 8px;
+    background: var(--surface-2); color: var(--text-2); font-size: 12px;
+  }
+  .bg-page-row button:active { opacity: 0.7; }
+
+  /* ---------------- 全站特效调度挂钩（fx.js 维护 html 根状态类） ---------------- */
+  /* 滚动期间 / 页面隐藏 / 性能降级 / 离开视口：暂停装饰性无限动画（animation-play-state，不改布局不清画布） */
+  html.is-scrolling .level-badge.hardcore::after,
+  html.page-hidden .level-badge.hardcore::after,
+  html.performance-low .level-badge.hardcore::after,
+  .level-badge.hardcore.fx-out::after { animation-play-state: paused; }
+  html.is-scrolling [data-fx-anim],
+  html.page-hidden [data-fx-anim],
+  html.performance-low [data-fx-anim],
+  [data-fx-anim].fx-out { animation-play-state: paused !important; }
+  /* glass=off：关闭装饰性无限动画（等级条只显示静态徽章底） */
+  html[data-glass="off"] .level-badge.hardcore::after { animation: none; }
+  html[data-glass="off"] [data-fx-anim] { animation: none !important; }
+  /* 系统减少动态效果偏好：装饰动画全部静止 */
+  @media (prefers-reduced-motion: reduce) {
+    .level-badge.hardcore::after { animation: none; }
+    [data-fx-anim] { animation: none !important; }
+  }
+
+  /* ---------------- 视频氛围光（全局：视频帧模糊背景 + 半透明磨砂） ---------------- */
+  .video-overlay { isolation: isolate; }
+  .vp-ambient-layer {
+    position: absolute; inset: 0; z-index: 0;
+    overflow: hidden; pointer-events: none;
+    background: #0b0c0f;
+  }
+  .vp-ambient-layer[hidden] { display: none; }
+  /* 模糊与亮度已在低分辨率画布内部完成（ambient.js ctx.filter），CSS 不再做全尺寸实时 blur；
+     仅对不支持 ctx.filter 的旧内核回退 CSS blur（fx-ambient-cssblur 类由 JS 检测添加） */
+  .vp-ambient-canvas {
+    position: absolute; left: 50%; top: 50%;
+    width: 100%; height: 100%;
+    transform: translate(-50%, -50%) scale(1.18);
+    transform-origin: center center;
+  }
+  html.fx-ambient-cssblur .vp-ambient-canvas { filter: blur(16px) brightness(0.58); }
+  html.fx-ambient-cssblur:not([data-base="dark"]) .vp-ambient-canvas { filter: blur(16px) brightness(0.82); }
+  /* 氛围光开启时上层面板用半透明 surface 透出画布光：不再叠加实时 backdrop-filter（画布本身已模糊）。
+     玻璃 v2：顶面（info/头栏/迷你栏）带柔光弧，下层（tabs/panel/列表）仅纵向渐变，避免逐段起弧。 */
+  html[data-ambient="on"] .comment-detail {
+    /* 半透明评论详情：留一点氛围光，高不透明度完整遮盖外层评论区 */
+    background: color-mix(in srgb, var(--bg) 88%, transparent) !important;
+  }
+  /* 回复预览框样式已整体移交 comments.css（附着式磨砂玻璃组） */
+  /* 动作栏与标签栏之间原本有 8px 间隙，会透出背景光形成断层，已去掉 margin；
+     标签栏与下方面板在氛围光下使用同一块磨砂表面，不再画底部分隔线/阴影 */
+
+  /* ---------------- 云母全局底色层（视口级 fixed，不参与滚动） ----------------
+     mica 材质：页面背景原图让位，底纹由 mica-backdrop 统一承载；
+     所有卡片/固定栏只保留半透明表面，透出同一块底色，滚动零重绘。 */
+  .mica-backdrop {
+    position: fixed; inset: 0; z-index: 0;
+    pointer-events: none;
+    background-size: cover; background-position: center; background-repeat: no-repeat;
+  }
+  .mica-backdrop[hidden] { display: none; }
+  html[data-mat="mica"] #micaBackdrop { display: block; }
+  html[data-mat="mica"] #pageBgLayer { display: none !important; }
+  /* 全屏独立页（设置页）：单元素自贴图（scroll attachment，随容器、无逐帧对齐开销） */
+  html[data-mat="mica"] .settings-page {
+    background-image: var(--mat-mica-bg, none);
+    background-size: cover; background-position: center;
+  }
+  html[data-mat="mica"] .settings-page-header { background: transparent; border-bottom-color: transparent; }
+  /* 搜索页：有自定义背景时是 bg-transparent（原本靠 #pageBgLayer 垫底），
+     云母模式下 #pageBgLayer 被隐藏，必须自行铺不透明底 + 云母底纹，否则会透出下层首页界面 */
+  html[data-mat="mica"] .search-page,
+  html[data-mat="mica"] .search-page.bg-transparent {
+    background-color: var(--bg);
+    background-image: var(--mat-mica-bg, none);
+    background-size: cover; background-position: center; background-repeat: no-repeat;
+  }
+  /* 云母材质下搜索列表区统一为与顶栏同款的半透明磨砂面板，避免结果行裸在糊化底纹上显得过透、上下割裂 */
+  html[data-mat="mica"] .search-scroll {
+    background:
+      var(--fx-noise),
+      color-mix(in srgb, var(--surface) var(--alpha-nav, 84%), transparent);
+  }
+
+  /* ---------------- 全局材质系统（Glass/Acrylic/Mica × 五参数，material.js 驱动 CSS 变量） ----------------
+     统一磨砂配方：spec 高光(edge) / 折射纹理(refract) / 噪点(frost) / 云母底纹(mica) / 暗淡层(dim) / 半透明 surface。
+     角色透明度：导航=acrylic 基调，阅读面=mica 基调，浮层=glass 基调；off/light/full 只调制变量。 */
+  .topbar, .bottom-nav, .search-header, .search-filters, .search-suggest,
+  .settings-page-header, .vp-info, .vp-tabs, .vp-panel, .dm-bar, .vp-mini-bar,
+  .detail-header, .detail-root { --role-alpha: var(--alpha-nav, 76%); }
+  .card, .profile-card, .settings-card, .p-list-card,
+  .detail-scroll, .detail-replies { --role-alpha: var(--alpha-card, 84%); }
+  .vp-sub-menu, .reply-sheet, .bg-editor, .vp-float-comments { --role-alpha: var(--alpha-float, 62%); }
+  .comment-replies { --role-alpha: var(--alpha-replies, 38%); }
+  /* 氛围光开启：面板更透一档（透出画布光） */
+  html[data-ambient="on"] .video-overlay .vp-info,
+  html[data-ambient="on"] .video-overlay .vp-tabs,
+  html[data-ambient="on"] .video-overlay .vp-panel,
+  html[data-ambient="on"] .video-overlay .dm-bar,
+  html[data-ambient="on"] .video-overlay .vp-mini-bar { --role-alpha: var(--alpha-nav-amb, 66%); }
+  html[data-ambient="on"] .comment-detail .detail-header,
+  html[data-ambient="on"] .comment-detail .detail-root,
+  html[data-ambient="on"] .comment-detail .detail-scroll,
+  html[data-ambient="on"] .comment-detail .detail-replies { --role-alpha: var(--alpha-card-amb, 76%); }
+
+  .topbar, .bottom-nav, .search-header, .search-filters, .search-suggest,
+  .settings-page-header, .vp-info, .vp-tabs, .vp-panel, .dm-bar, .vp-mini-bar,
+  .detail-header, .detail-root {
+    background:
+      var(--mat-spec-layer, none),
+      var(--mat-refract-layer, none),
+      var(--fx-noise),
+      linear-gradient(rgba(0, 0, 0, var(--mat-dim-a, 0)), rgba(0, 0, 0, var(--mat-dim-a, 0))),
+      color-mix(in srgb, var(--surface) var(--role-alpha, 76%), transparent) !important;
+    background-blend-mode: normal, overlay, normal, normal, normal, normal;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, var(--mat-edge-a, 0)),
+      inset 0 0 0 1px rgba(255, 255, 255, calc(var(--mat-edge-a, 0) * 0.45)),
+      inset 0 0 var(--mat-feather-px, 0px) var(--mat-feather-shade, transparent);
+  }
+  /* 弹幕发送栏保持实体底：评论区/推荐从其后方滚过时完全遮挡，不透出后面内容 */
+  .video-overlay .dm-bar { background: var(--surface) !important; }
+  /* 保留各固定组件原有的层级投影 */
+  .bottom-nav { box-shadow: var(--nav-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, var(--mat-edge-a, 0)),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(var(--mat-edge-a, 0) * 0.45)),
+    inset 0 0 var(--mat-feather-px, 0px) var(--mat-feather-shade, transparent); }
+  .reply-sheet { box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, var(--mat-edge-a, 0)),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(var(--mat-edge-a, 0) * 0.45)),
+    inset 0 0 var(--mat-feather-px, 0px) var(--mat-feather-shade, transparent); }
+  .bg-editor { box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, var(--mat-edge-a, 0)),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(var(--mat-edge-a, 0) * 0.45)),
+    inset 0 0 var(--mat-feather-px, 0px) var(--mat-feather-shade, transparent); }
+  .vp-sub-menu { box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, var(--mat-edge-a, 0)),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(var(--mat-edge-a, 0) * 0.45)),
+    inset 0 0 var(--mat-feather-px, 0px) var(--mat-feather-shade, transparent); }
+  /* 半透明评论详情：留一点氛围光，高不透明度完整遮盖外层评论区 */
+  html[data-ambient="on"] .comment-detail {
+    background: color-mix(in srgb, var(--bg) 88%, transparent) !important;
+  }
+  /* 回复预览框样式已整体移交 comments.css（附着式磨砂玻璃组） */
+
+  /* 材质参数预览：普通卡 / 悬浮面板 / 评论卡三块小样，引用同一组材质变量，实时所见即所得 */
+  .mat-preview { display: flex; gap: 8px; margin: 10px 0 4px; }
+  .mat-preview > div {
+    flex: 1; padding: 14px 8px; text-align: center; font-size: 12px; color: var(--text-2);
+    border-radius: 12px;
+    background:
+      var(--mat-spec-layer, none),
+      var(--mat-refract-layer, none),
+      var(--fx-noise),
+      linear-gradient(rgba(0, 0, 0, var(--mat-dim-a, 0)), rgba(0, 0, 0, var(--mat-dim-a, 0))),
+      color-mix(in srgb, var(--surface) var(--role-alpha, 80%), transparent);
+    background-blend-mode: normal, overlay, normal, normal, normal, normal;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, var(--mat-edge-a, 0)),
+      inset 0 0 0 1px rgba(255, 255, 255, calc(var(--mat-edge-a, 0) * 0.45)),
+      inset 0 0 var(--mat-feather-px, 0px) var(--mat-feather-shade, transparent);
+  }
+  .mat-preview-card { --role-alpha: var(--alpha-card, 84%); }
+  .mat-preview-float { --role-alpha: var(--alpha-float, 62%); }
+  .mat-preview-reply { --role-alpha: var(--alpha-replies, 38%); }
+  /* ---------------- 首页下滑保持进入流视频 + 全屏流视频模式 ---------------- */
+  #feed .card { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  #feed .card img { -webkit-user-drag: none; pointer-events: none; }
+  .flow-hold-tip {
+    position: fixed; left: 50%; top: calc(10px + env(safe-area-inset-top, 0px)); z-index: 230;
+    transform: translate(-50%, -70px); opacity: 0; pointer-events: none;
+    transition: transform 0.22s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.18s ease;
+  }
+  .flow-hold-tip[hidden] { display: none; }
+  .flow-hold-tip.show { transform: translate(-50%, 0); opacity: 1; }
+  .flow-hold-inner {
+    display: flex; align-items: center; gap: 9px;
+    min-width: 196px; max-width: calc(100vw - 32px);
+    padding: 8px 13px 8px 10px; border-radius: 18px;
+    background: var(--surface); border: 1px solid var(--border);
+    box-shadow: var(--nav-shadow); color: var(--text);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .flow-hold-tip.ready .flow-hold-inner {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft), var(--nav-shadow);
+  }
+  .flow-hold-icon {
+    width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .flow-hold-icon svg { width: 15px; height: 15px; display: block; }
+  .flow-hold-main { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+  .flow-hold-text {
+    font-size: 12px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .flow-hold-count {
+    font-size: 11.5px; font-weight: 700; color: var(--accent);
+    min-width: 28px; text-align: right; font-variant-numeric: tabular-nums;
+  }
+  .flow-hold-bar {
+    display: block; width: 100%; height: 3px; border-radius: 2px;
+    background: var(--surface-2); overflow: hidden;
+  }
+  .flow-hold-bar i {
+    display: block; height: 100%; width: 0%; border-radius: 2px;
+    background: var(--accent); transition: width 0.08s linear;
+  }
+
+  .flow-overlay {
+    position: fixed; inset: 0; z-index: 270;
+    background: #000; overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .flow-overlay[hidden] { display: none; }
+  .flow-overlay.flow-enter { animation: flowPageSlideDown 0.42s cubic-bezier(0.22, 0.82, 0.28, 1) both; will-change: transform; }
+  @keyframes flowPageSlideDown {
+    from { transform: translate3d(0, -100%, 0); }
+    to { transform: translate3d(0, 0, 0); }
+  }
+  .flow-overlay { --flow-pin-h: min(240px, 32vh); }
+  /* will-change 仅在滑动/转场期间由 fx-moving 类临时开启，结束即释放 */
+  .flow-track { position: absolute; inset: 0; background: #000; }
+  .flow-track.fx-moving { will-change: transform; }
+  .flow-slide { position: absolute; inset: 0; overflow: hidden; background: #000; }
+  .flow-prev { transform: translate3d(0, -100%, 0); }
+  .flow-cur { transform: translate3d(0, 0, 0); }
+  .flow-next { transform: translate3d(0, 100%, 0); }
+  .flow-bg { position: absolute; inset: 0; overflow: hidden; z-index: 0; background: #000; }
+  /* 背景为静态封面：flow.js 已在 32×64 低分辨率画布内完成模糊+压暗（一次性），CSS 不再执行 blur(20px) */
+  .flow-bg canvas { width: 100%; height: 100%; display: block; transform: scale(1.12); opacity: 0.86; }
+  .flow-shade {
+    position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0) 26%, rgba(0, 0, 0, 0) 56%, rgba(0, 0, 0, 0.74) 100%);
+  }
+  #flowVideo {
+    position: absolute; inset: 0; z-index: 2;
+    width: 100%; height: 100%; display: block;
+    object-fit: contain; background: transparent;
+  }
+  .flow-mask {
+    position: absolute; inset: 0; z-index: 4;
+    display: none; align-items: center; justify-content: center; gap: 8px;
+    background: rgba(0, 0, 0, 0.25); color: #fff; font-size: 13px;
+    pointer-events: none; text-align: center; padding: 0 24px;
+  }
+  .flow-mask.show { display: flex; }
+  .flow-mask .spinner { border-color: rgba(255, 255, 255, 0.35); border-top-color: #fff; }
+  .flow-info {
+    position: absolute; left: 14px; right: 60px;
+    bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+    z-index: 5; color: #fff; pointer-events: none;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  }
+  .flow-up { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; pointer-events: none; }
+  .flow-up[hidden] { display: none; }
+  .flow-up-avatar {
+    width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.34);
+  }
+  .flow-up-main { flex: 1; min-width: 0; }
+  .flow-up-name-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .flow-up-name { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flow-up-fans { margin-top: 2px; font-size: 11px; color: rgba(255, 255, 255, 0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flow-up-follow {
+    pointer-events: auto; flex-shrink: 0; height: 28px; padding: 0 11px;
+    border: none; border-radius: 14px;
+    background: var(--accent); color: #fff; font-size: 12px; font-weight: 600;
+    text-shadow: none;
+  }
+  .flow-up-follow.following { background: rgba(255, 255, 255, 0.18); color: rgba(255, 255, 255, 0.88); border: 1px solid rgba(255, 255, 255, 0.22); font-weight: 500; }
+  .flow-up-follow:active { opacity: 0.72; }
+  .flow-up-follow:disabled { opacity: 0.55; }
+  .flow-up-follow[hidden] { display: none; }
+  .flow-title {
+    font-size: 15.5px; line-height: 1.42; font-weight: 600;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; word-break: break-word;
+  }
+  .flow-meta {
+    margin-top: 6px; font-size: 12px; color: rgba(255, 255, 255, 0.78);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .flow-close {
+    position: absolute; top: calc(10px + env(safe-area-inset-top, 0px)); left: 12px; z-index: 8;
+    width: 40px; height: 40px; padding: 0; border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(0, 0, 0, 0.32); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; line-height: 1;
+  }
+  .flow-close:active { background: rgba(0, 0, 0, 0.52); }
+  .flow-hint {
+    position: absolute; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%); z-index: 7;
+    padding: 5px 12px; border-radius: 14px;
+    background: rgba(0, 0, 0, 0.45); color: rgba(255, 255, 255, 0.86);
+    font-size: 12px; white-space: nowrap; opacity: 0;
+    transition: opacity 0.25s ease; pointer-events: none;
+  }
+  .flow-hint.show { opacity: 1; }
+  .flow-center-icon {
+    position: absolute; left: 50%; top: 50%; z-index: 6;
+    width: 56px; height: 56px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.42); border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff; opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    pointer-events: none;
+  }
+  .flow-center-icon.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  .flow-center-icon svg { width: 24px; height: 24px; display: block; }
+  .flow-rail {
+    position: absolute; right: 8px; bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+    z-index: 7; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  }
+  .flow-act {
+    width: 54px; padding: 0; border: none; background: transparent; color: #fff;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  }
+  .flow-act-icon {
+    width: 46px; height: 46px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 255, 255, 0.14);
+    transition: transform 0.15s ease, background-color 0.16s ease, border-color 0.16s ease;
+  }
+  .flow-act svg { width: 24px; height: 24px; display: block; }
+  .flow-act-count { font-size: 11px; font-weight: 600; line-height: 1.2; }
+  .flow-act-label { font-size: 10px; opacity: 0.72; line-height: 1.2; }
+  .flow-act.active { color: var(--accent); }
+  .flow-act.active .flow-act-icon { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .flow-act.active svg { fill: currentColor; }
+  .flow-act:active .flow-act-icon { transform: scale(0.94); }
+  /* 流视频内的投币/收藏等底部弹层需要盖在流视频与评论详情之上 */
+  body.flow-open .reply-sheet-mask { z-index: 330; }
+
+  .flow-comment-mask {
+    position: absolute; inset: 0; z-index: 20;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex; align-items: flex-end;
+    opacity: 0; transition: opacity 0.2s ease;
+  }
+  .flow-comment-mask[hidden] { display: none; }
+  .flow-comment-mask.show { opacity: 1; }
+  .flow-comment-sheet {
+    width: 100%; height: min(72vh, 640px);
+    background: var(--surface); color: var(--text);
+    border-radius: 18px 18px 0 0;
+    display: flex; flex-direction: column; overflow: hidden;
+    transform: translateY(100%);
+    transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  .flow-comment-mask.show .flow-comment-sheet { transform: translateY(0); }
+  /* 打开流视频评论：视频立刻置顶固定在上方，不暂停、不缩小，评论在下方展开 */
+  .flow-overlay.flow-comments-open .flow-track { bottom: auto; height: var(--flow-pin-h); }
+  .flow-overlay.flow-comments-open .flow-rail,
+  .flow-overlay.flow-comments-open .flow-hint,
+  .flow-overlay.flow-comments-open .flow-close { opacity: 0; pointer-events: none; }
+  .flow-overlay.flow-comments-open .flow-cur .flow-info { opacity: 0; }
+  .flow-overlay.flow-comments-open .flow-comment-mask { top: var(--flow-pin-h); }
+  .flow-overlay.flow-comments-open .flow-comment-sheet {
+    height: 100%; border-radius: 14px 14px 0 0;
+    border-top: 1px solid var(--border);
+  }
+  .flow-comment-head {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    font-size: 14px; font-weight: 600;
+  }
+  .flow-comment-head b { color: var(--sub); font-weight: 500; font-size: 12px; margin-left: 4px; }
+  .flow-comment-close {
+    width: 30px; height: 30px; padding: 0; border: none; border-radius: 50%;
+    background: var(--surface-2); color: var(--text-2); font-size: 18px; line-height: 1;
+  }
+  .flow-comment-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .flow-comment-scroll .comment-list { padding: 4px 14px calc(24px + env(safe-area-inset-bottom, 0px)); }
+

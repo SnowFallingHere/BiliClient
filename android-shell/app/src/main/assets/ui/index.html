@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>BiliClient</title>
+  <link rel="stylesheet" href="https://bili.local/styles/base.css">
+  <link rel="stylesheet" href="https://bili.local/styles/layout.css">
+  <link rel="stylesheet" href="https://bili.local/styles/profile.css">
+  <link rel="stylesheet" href="https://bili.local/styles/video.css">
+  <link rel="stylesheet" href="https://bili.local/styles/comments.css">
+  <link rel="stylesheet" href="https://bili.local/styles/pages.css">
+  <link rel="stylesheet" href="https://bili.local/styles/effects.css">
+  <link rel="stylesheet" href="https://bili.local/styles/overlays.css">
+</head>
+<body>
+
+<div id="splashOverlay" class="splash-overlay">
+  <img id="splashImg" class="splash-img" alt="" hidden>
+  <div id="splashMask" class="splash-mask" aria-hidden="true"></div>
+  <div id="splashDefault" class="splash-default"><span class="splash-logo-inner" id="splashLogoInner">哔哩哔哩</span></div>
+</div>
+
+<div id="pageBgLayer" class="page-bg-layer" hidden>
+  <img class="page-bg-img" id="pageBgImg" alt="">
+  <div class="page-bg-dim" id="pageBgDim"></div>
+</div>
+
+<!-- 云母材质全局底色层：fixed 视口级，不参与滚动；仅 mica 材质显示（CSS data-mat 控制） -->
+<div id="micaBackdrop" class="mica-backdrop" hidden></div>
+
+<div id="app">
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand" id="brandBtn">哔哩哔哩</div>
+      <div class="plugin-top-entries" id="homePluginEntries" hidden></div>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" class="top-search-btn" id="searchBtn" aria-label="搜索">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      </button>
+      <button class="avatar-btn" id="avatarBtn" aria-label="个人主页">
+        <img id="avatarImg" class="avatar-img" hidden alt="" referrerpolicy="no-referrer">
+        <span id="avatarFallback" class="avatar-fallback">登</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="pullIndicator" class="pull-indicator"><span class="spinner" style="display:none"></span><span id="pullText">下拉刷新</span></div>
+
+  <section id="homeView" class="view">
+    <main id="feed" class="feed"></main>
+    <div id="feedSentinel" class="sentinel"><span class="spinner"></span><span>加载中…</span></div>
+  </section>
+
+  <section id="liveView" class="view" hidden>
+    <div id="liveGrid" class="live-grid"></div>
+    <div id="liveSentinel" class="sentinel" style="display:none"></div>
+  </section>
+
+  <section id="profileView" class="view" hidden>
+    <div id="profileContent" class="profile"></div>
+  </section>
+</div>
+
+<nav id="bottomNav" class="bottom-nav" aria-label="主导航">
+  <span class="nav-liquid" id="navLiquid" aria-hidden="true"></span>
+  <button class="nav-btn active" data-tab="home">
+    <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg></span>
+    <span class="nav-label">首页</span>
+  </button>
+  <button class="nav-btn" data-tab="live">
+    <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="m8.5 3 3.5 4 3.5-4"/><path d="m10.5 11.2 4 2.3-4 2.3z" fill="currentColor" stroke="none"/></svg></span>
+    <span class="nav-label">直播</span>
+  </button>
+  <button class="nav-btn" data-tab="profile">
+    <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
+    <span class="nav-label">个人</span>
+  </button>
+</nav>
+<div id="pluginDock" class="plugin-dock" hidden>
+  <div class="plugin-dock-list" id="pluginDockList"></div>
+</div>
+
+<div id="videoOverlay" class="video-overlay" hidden>
+  <div id="vpAmbientLayer" class="vp-ambient-layer" hidden aria-hidden="true">
+    <canvas id="vpAmbientCanvas" class="vp-ambient-canvas"></canvas>
+  </div>
+  <div class="vp-scroll" id="vpScroll">
+    <div class="vp-player" id="vpPlayerWrap">
+      <div class="vp-player-inner" id="vpPlayerInner">
+        <canvas id="vpBarCanvas" class="vp-bar-canvas" aria-hidden="true"></canvas>
+        <video id="vpVideo" playsinline webkit-playsinline preload="metadata"></video>
+        <img id="vpCoverImg" class="vp-cover-img" alt="" referrerpolicy="no-referrer" hidden>
+        <div class="dm-layer" id="dmLayer"></div>
+        <div class="vp-subtitle" id="vpSubtitle" hidden><span class="vp-sub-text"></span></div>
+        <div class="vp-tap-layer" id="vpTapLayer"></div>
+        <button type="button" class="vp-center-play" id="vpCenterPlay" aria-label="播放">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.52.85l10.2-6.5a1 1 0 0 0 0-1.7L9.52 4.65A1 1 0 0 0 8 5.5z"/></svg>
+        </button>
+        <div class="vp-center-flash" id="vpCenterFlash" aria-hidden="true"></div>
+        <div class="vpHud" id="vpHud" hidden></div>
+        <div class="vp-ctrl" id="vpCtrl">
+          <div class="vp-seek-wrap">
+            <div class="vp-seek-fill" id="vpSeekFill" aria-hidden="true"></div>
+            <input type="range" class="vp-seek" id="vpSeek" min="0" max="1000" step="1" value="0" aria-label="播放进度">
+          </div>
+          <div class="vp-ctrl-bottom">
+            <span class="vp-time" id="vpTime">00:00 / 00:00</span>
+            <button type="button" class="vp-icon-btn" id="vpFullBtn" aria-label="全屏">
+              <svg class="ico-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
+              <svg class="ico-exit-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="vp-player-mask" id="vpPlayerMask"></div>
+      </div>
+      <button type="button" class="vp-mini-bar" id="vpMiniBar">
+        <span class="vp-mini-play">▶</span><span>返回视频</span>
+      </button>
+      <button class="vp-back" id="vpBack" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="vp-plugin-entries" id="vpPluginEntries" hidden></div>
+      <button type="button" class="vp-more-btn" id="vpMoreBtn" aria-label="视频设置">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+      </button>
+      <aside class="vp-float-comments side-right" id="vpFloatComments" hidden>
+        <div class="vp-float-head">
+          <span>评论区</span>
+          <button type="button" class="vp-float-close" id="vpFloatClose" aria-label="关闭悬浮评论区">×</button>
+        </div>
+        <div class="vp-float-list" id="vpFloatList"></div>
+      </aside>
+    </div>
+
+    <div class="vp-content" id="vpContent">
+    <div class="dm-bar">
+      <button class="dm-toggle active no-i18n" id="dmToggle" aria-label="弹幕开关">弹</button>
+      <button type="button" class="dm-settings-btn" id="dmSettingsBtn" aria-label="弹幕显示设置">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+      </button>
+      <input class="dm-input" id="dmInput" type="text" maxlength="100" placeholder="发个友善的弹幕…" autocomplete="off">
+      <button class="dm-send" id="dmSendBtn">发送</button>
+    </div>
+
+    <div class="vp-info">
+      <h1 class="vp-title video-title" id="vpTitle">加载中…</h1>
+      <div class="vp-meta" id="vpMeta"></div>
+      <div class="vp-actions" id="vpActions">
+        <button type="button" class="vp-act" id="vpLikeBtn" aria-label="点赞">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
+          <span class="vp-act-label">点赞</span><span class="vp-act-count" id="vpLikeCount">--</span>
+        </button>
+        <button type="button" class="vp-act" id="vpCoinBtn" aria-label="投币">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 8.5l3 3.5 3-3.5M12 12v5M9.5 14.5h5"/></svg>
+          <span class="vp-act-label">投币</span><span class="vp-act-count" id="vpCoinCount">--</span>
+        </button>
+        <button type="button" class="vp-act" id="vpFavBtn" aria-label="收藏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>
+          <span class="vp-act-label">收藏</span><span class="vp-act-count" id="vpFavCount">--</span>
+        </button>
+        <div id="vpPluginActions" class="vp-plugin-actions"></div>
+      </div>
+      <div class="vp-tags" id="vpTags"></div>
+    </div>
+
+    <div class="vp-tabs">
+      <button class="vp-tab" id="tabRelatedBtn" data-tab="related">推荐</button>
+      <button class="vp-tab active" id="tabCommentsBtn" data-tab="comments">评论区<span id="commentCount"></span></button>
+      <button class="vp-tab" id="tabCollectionBtn" data-tab="collection" hidden>合集</button>
+      <span class="vp-tab-indicator" id="tabIndicator"></span>
+    </div>
+
+    <div class="vp-panel" id="panelRelated" hidden>
+      <div class="related-list" id="relatedList"></div>
+    </div>
+    <div class="vp-panel" id="panelComments">
+      <div class="comment-list" id="commentList"></div>
+    </div>
+    <div class="vp-panel" id="panelCollection" hidden>
+      <div class="collection-panel" id="collectionPanel"></div>
+    </div>
+    </div>
+  </div>
+</div>
+
+<div id="commentDetail" class="comment-detail" hidden>
+  <div class="detail-header">
+    <button class="detail-back" id="detailBack" aria-label="返回">‹</button>
+    <span class="detail-title">评论详情</span>
+    <span class="detail-count" id="detailCount"></span>
+  </div>
+  <div class="detail-scroll" id="detailScroll">
+    <div class="detail-root" id="detailRoot"></div>
+    <div class="detail-replies" id="detailReplies"></div>
+  </div>
+</div>
+
+<div id="flowHoldTip" class="flow-hold-tip" hidden>
+  <div class="flow-hold-inner">
+    <span class="flow-hold-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.2 4.6 2.8L10 14.8z" fill="currentColor" stroke="none"/></svg></span>
+    <div class="flow-hold-main">
+      <span class="flow-hold-text" id="flowHoldText">保持下滑进入流视频</span>
+      <span class="flow-hold-bar"><i id="flowHoldBar"></i></span>
+    </div>
+    <span class="flow-hold-count" id="flowHoldCount">0.8s</span>
+  </div>
+</div>
+
+<div id="flowOverlay" class="flow-overlay" hidden>
+  <div class="flow-track" id="flowTrack">
+    <section class="flow-slide flow-prev" id="flowPrev">
+      <div class="flow-bg"><canvas id="flowPrevBg" width="32" height="64" aria-hidden="true"></canvas></div>
+      <div class="flow-shade"></div>
+      <div class="flow-info">
+        <div class="flow-title" id="flowPrevTitle"></div>
+        <div class="flow-meta" id="flowPrevMeta"></div>
+      </div>
+    </section>
+    <section class="flow-slide flow-cur" id="flowCur">
+      <div class="flow-bg"><canvas id="flowBgImg" width="32" height="64" aria-hidden="true"></canvas></div>
+      <div class="flow-shade"></div>
+      <video id="flowVideo" playsinline webkit-playsinline preload="metadata"></video>
+      <div class="flow-mask" id="flowMask"></div>
+      <div class="flow-center-icon" id="flowCenterIcon"></div>
+      <div class="flow-info">
+        <div class="flow-up" id="flowUpRow">
+          <img class="flow-up-avatar" id="flowUpAvatar" alt="" referrerpolicy="no-referrer">
+          <div class="flow-up-main">
+            <div class="flow-up-name-row">
+              <span class="flow-up-name" id="flowUpName"></span>
+              <span id="flowUpLevel"></span>
+            </div>
+            <div class="flow-up-fans" id="flowUpFans"></div>
+          </div>
+          <button type="button" class="flow-up-follow" id="flowUpFollowBtn">关注</button>
+        </div>
+        <div class="flow-title" id="flowTitle"></div>
+        <div class="flow-meta" id="flowMeta"></div>
+      </div>
+    </section>
+    <section class="flow-slide flow-next" id="flowNext">
+      <div class="flow-bg"><canvas id="flowNextBg" width="32" height="64" aria-hidden="true"></canvas></div>
+      <div class="flow-shade"></div>
+      <div class="flow-info">
+        <div class="flow-title" id="flowNextTitle"></div>
+        <div class="flow-meta" id="flowNextMeta"></div>
+      </div>
+    </section>
+  </div>
+  <div class="flow-rail" id="flowRail">
+    <button type="button" class="flow-act" id="flowLikeBtn" aria-label="点赞">
+      <span class="flow-act-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg></span>
+      <span class="flow-act-count" id="flowLikeCount">--</span><span class="flow-act-label">点赞</span>
+    </button>
+    <button type="button" class="flow-act" id="flowCoinBtn" aria-label="投币">
+      <span class="flow-act-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 8.5l3 3.5 3-3.5M12 12v5M9.5 14.5h5"/></svg></span>
+      <span class="flow-act-count" id="flowCoinCount">--</span><span class="flow-act-label">投币</span>
+    </button>
+    <button type="button" class="flow-act" id="flowFavBtn" aria-label="收藏">
+      <span class="flow-act-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg></span>
+      <span class="flow-act-count" id="flowFavCount">--</span><span class="flow-act-label">收藏</span>
+    </button>
+    <button type="button" class="flow-act" id="flowCommentBtn" aria-label="查看评论">
+      <span class="flow-act-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
+      <span class="flow-act-count" id="flowCommentCount">--</span><span class="flow-act-label">评论</span>
+    </button>
+  </div>
+  <button type="button" class="flow-close" id="flowClose" aria-label="关闭流视频">×</button>
+  <div class="flow-hint" id="flowHint">上滑切换 · 点击暂停</div>
+  <div id="flowCommentMask" class="flow-comment-mask" hidden>
+    <div class="flow-comment-sheet">
+      <div class="flow-comment-head">
+        <span>评论<b id="flowCommentTotal"></b></span>
+        <button type="button" class="flow-comment-close" id="flowCommentClose" aria-label="关闭评论">×</button>
+      </div>
+      <div class="flow-comment-scroll" id="flowCommentScroll">
+        <div class="comment-list" id="flowCommentList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="liveRoomOverlay" class="live-room-overlay" hidden>
+  <div class="lr-scroll" id="lrScroll">
+    <div class="lr-player">
+      <div class="lr-player-inner">
+        <img id="lrCover" class="lr-cover" alt="" referrerpolicy="no-referrer">
+        <video id="lrVideo" controls playsinline webkit-playsinline preload="metadata"></video>
+        <div class="lr-mask" id="lrMask"></div>
+      </div>
+      <button class="vp-back" id="lrBack" aria-label="返回">‹</button>
+    </div>
+    <div class="lr-info">
+      <h1 class="vp-title" id="lrTitle"></h1>
+      <div class="vp-meta" id="lrMeta"></div>
+    </div>
+    <div class="lr-chat" id="lrChat"></div>
+    <div class="lr-send">
+      <input id="lrInput" type="text" maxlength="30" placeholder="发个弹幕…" autocomplete="off">
+      <button id="lrSendBtn">发送</button>
+    </div>
+  </div>
+</div>
+
+<div id="searchPage" class="search-page" hidden>
+  <div class="search-header">
+    <button type="button" class="search-back" id="searchBack" aria-label="返回">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="searchInput" type="search" placeholder="搜索视频、UP主…" autocomplete="off" enterkeyhint="search">
+      <button type="button" class="search-clear" id="searchClear" aria-label="清空">×</button>
+    </div>
+    <button type="button" class="search-submit" id="searchSubmit">搜索</button>
+  </div>
+  <div class="search-suggest" id="searchSuggest" hidden></div>
+  <div class="search-filters" id="searchFilters">
+    <div class="filter-row" id="searchOrderRow">
+      <button type="button" data-order="totalrank" class="active">综合</button>
+      <button type="button" data-order="click">最多播放</button>
+      <button type="button" data-order="dm">最多弹幕</button>
+      <button type="button" data-order="pubdate">最新发布</button>
+    </div>
+    <div class="filter-row" id="searchDurationRow">
+      <button type="button" data-duration="0" class="active">全部时长</button>
+      <button type="button" data-duration="1">10分钟以下</button>
+      <button type="button" data-duration="2">10-30分钟</button>
+      <button type="button" data-duration="3">30-60分钟</button>
+      <button type="button" data-duration="4">60分钟以上</button>
+    </div>
+    <div class="filter-row" id="searchTimeRow">
+      <button type="button" data-time="0" class="active">全部时间</button>
+      <button type="button" data-time="1">一天内</button>
+      <button type="button" data-time="7">一周内</button>
+      <button type="button" data-time="30">一月内</button>
+      <button type="button" data-time="180">半年内</button>
+    </div>
+    <div class="filter-row" id="searchDmRow">
+      <button type="button" data-min-dm="0" class="active">不限弹幕</button>
+      <button type="button" data-min-dm="100">100+</button>
+      <button type="button" data-min-dm="1000">1000+</button>
+      <button type="button" data-min-dm="10000">1万+</button>
+      <span class="search-filter-note" id="searchFilterNote"></span>
+    </div>
+  </div>
+  <div class="search-scroll" id="searchScroll">
+    <div class="search-results" id="searchResults"></div>
+    <div class="search-empty" id="searchEmpty" hidden></div>
+    <button type="button" class="load-more" id="searchMore" hidden>加载更多</button>
+  </div>
+</div>
+
+<div id="userProfilePage" class="up-page" hidden>
+  <div class="up-page-header">
+    <button type="button" class="up-page-back" id="upBackBtn" aria-label="返回">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <span class="up-page-title" id="upPageTitle">用户主页</span>
+    <span class="up-self-tag" id="upSelfTag" hidden>他人视角</span>
+  </div>
+  <div class="up-scroll" id="upScroll">
+    <div id="upBody"></div>
+  </div>
+</div>
+
+<div id="settingsPage" class="settings-page" hidden>
+  <div class="settings-page-header">
+    <button type="button" class="settings-page-back" id="settingsBack" aria-label="返回">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <span class="settings-page-title">设置</span>
+  </div>
+  <div class="settings-scroll" id="settingsScroll">
+    <div id="settingsBody"></div>
+  </div>
+</div>
+
+<div id="coinMask" class="reply-sheet-mask" hidden>
+  <div class="reply-sheet">
+    <div class="reply-sheet-head">
+      <span class="reply-sheet-title">给这个视频投币</span>
+      <button type="button" class="reply-sheet-close" id="coinClose" aria-label="关闭">×</button>
+    </div>
+    <div class="vp-sheet-tip">投币会消耗账户硬币，已投出的硬币不支持撤回。</div>
+    <label class="coin-like-row"><input type="checkbox" id="coinAlsoLike"> 同时点赞</label>
+    <div class="coin-btns">
+      <button type="button" class="coin-btn" data-multiply="1">投 1 币</button>
+      <button type="button" class="coin-btn" data-multiply="2">投 2 币</button>
+    </div>
+  </div>
+</div>
+
+<div id="favMask" class="reply-sheet-mask" hidden>
+  <div class="reply-sheet">
+    <div class="reply-sheet-head">
+      <span class="reply-sheet-title">收藏到收藏夹</span>
+      <button type="button" class="reply-sheet-close" id="favClose" aria-label="关闭">×</button>
+    </div>
+    <div class="fav-list" id="favList"></div>
+    <button type="button" class="fav-remove-btn" id="favRemoveBtn" hidden>取消收藏</button>
+  </div>
+</div>
+
+<div id="dmSheetMask" class="reply-sheet-mask" hidden>
+  <div class="reply-sheet dm-sheet">
+    <div class="reply-sheet-head">
+      <span class="reply-sheet-title">弹幕显示设置</span>
+      <button type="button" class="reply-sheet-close" id="dmSheetClose" aria-label="关闭">×</button>
+    </div>
+    <div class="dm-settings-pop" id="dmSettingsPop"></div>
+  </div>
+</div>
+
+<div id="vpMoreMask" class="reply-sheet-mask" hidden>
+  <div class="reply-sheet vp-more-sheet">
+    <div class="reply-sheet-head">
+      <span class="reply-sheet-title">视频设置</span>
+      <button type="button" class="reply-sheet-close" id="vpMoreClose" aria-label="关闭">×</button>
+    </div>
+    <div class="vp-more-body" id="vpMoreBody"></div>
+  </div>
+</div>
+
+<div id="pluginMenuMask" class="reply-sheet-mask" hidden>
+  <div class="reply-sheet plugin-menu-sheet">
+    <div class="reply-sheet-head">
+      <span class="reply-sheet-title" id="pluginMenuTitle">插件菜单</span>
+      <button type="button" class="reply-sheet-close" id="pluginMenuClose" aria-label="关闭">×</button>
+    </div>
+    <div class="plugin-menu-body" id="pluginMenuBody"></div>
+  </div>
+</div>
+
+<div id="bgEditorMask" class="bg-editor-mask" hidden>
+  <div class="bg-editor">
+    <div class="bg-editor-head">
+      <span id="bgEditorTitle">调整背景</span>
+      <button type="button" class="reply-sheet-close" id="bgEditorClose" aria-label="关闭">×</button>
+    </div>
+    <div class="bg-editor-preview" id="bgEditorPreview">
+      <img id="bgEditorImg" alt="">
+      <div class="bg-editor-dim" id="bgEditorDim"></div>
+    </div>
+    <div class="bg-editor-source">
+      <input type="url" id="bgUrlInput" placeholder="粘贴图片 / GIF 地址…" autocomplete="off">
+      <button type="button" id="bgUrlApply">使用</button>
+      <button type="button" id="bgPickLocal">本地图片</button>
+      <input type="file" id="bgFileInput" accept="image/*" hidden>
+    </div>
+    <div class="bg-editor-row"><span>缩放</span><input type="range" id="bgScale" min="0.6" max="2.5" step="0.05"><em id="bgScaleVal"></em></div>
+    <div class="bg-editor-row"><span>左右</span><input type="range" id="bgX" min="-50" max="50" step="1"><em id="bgXVal"></em></div>
+    <div class="bg-editor-row"><span>上下</span><input type="range" id="bgY" min="-50" max="50" step="1"><em id="bgYVal"></em></div>
+    <div class="bg-editor-row"><span>透明</span><input type="range" id="bgOpacity" min="0.1" max="1" step="0.05"><em id="bgOpacityVal"></em></div>
+    <div class="bg-editor-row"><span>模糊</span><input type="range" id="bgBlur" min="0" max="16" step="1"><em id="bgBlurVal"></em></div>
+    <div class="bg-editor-row"><span>暗度</span><input type="range" id="bgDim" min="0" max="0.8" step="0.05"><em id="bgDimVal"></em></div>
+    <label class="bg-editor-row bg-editor-gifrow" id="bgGifRow" hidden>
+      <input type="checkbox" id="bgGifAnimated">
+      <span>GIF 动态播放（更耗电，仅玻璃 full 档生效）</span>
+    </label>
+    <div class="bg-editor-actions">
+      <button type="button" class="bg-btn ghost" id="bgReset">重置</button>
+      <button type="button" class="bg-btn danger" id="bgClear">清除背景</button>
+      <button type="button" class="bg-btn primary" id="bgSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="nickLayoutMask" class="bg-editor-mask" hidden>
+  <div class="bg-editor nick-editor">
+    <div class="bg-editor-head">
+      <span>昵称布局编辑器</span>
+      <button type="button" class="reply-sheet-close" id="nickLayoutClose" aria-label="关闭">×</button>
+    </div>
+    <div class="nick-editor-controls">
+      <label>整体特效
+        <select id="nickLayoutEffect">
+          <option value="none">无特效</option>
+          <option value="rainbow">彩虹流光</option>
+          <option value="mono">单色流光</option>
+          <option value="glow">荧光呼吸</option>
+        </select>
+      </label>
+      <label id="nickLayoutColorRow">流光/荧光颜色<input type="color" id="nickLayoutEffectColor" value="#FF69B4"></label>
+      <label>速度<input type="range" id="nickLayoutEffectSpeed" min="1" max="10" step="1" value="5"><em id="nickLayoutEffectSpeedVal">5</em></label>
+    </div>
+    <div class="nick-editor-toolbar">
+      <button type="button" id="nickLayoutAddCol">+ 添加分栏</button>
+      <button type="button" id="nickLayoutAddBlock">+ 添加文本块</button>
+      <label class="nick-editor-enable"><input type="checkbox" id="nickLayoutEnabled"> 启用自定义昵称</label>
+    </div>
+    <div class="nick-editor-cols" id="nickLayoutCols"></div>
+    <div class="nick-editor-hint">拖动文字调整位置，点击文字编辑属性；分栏并排显示，与个人页展示效果一致。仅影响本客户端显示，不改动官方昵称。</div>
+    <div class="nick-editor-preview" id="nickLayoutPreview"></div>
+    <div class="nick-editor-props" id="nickLayoutProps" hidden>
+      <div class="nick-editor-props-title">文本块属性</div>
+      <div class="nick-editor-props-row">
+        <label>文本<input type="text" id="nickBlockText" maxlength="24" autocomplete="off"></label>
+        <label>颜色<input type="color" id="nickBlockColor"></label>
+      </div>
+      <div class="nick-editor-props-row">
+        <label>字号<input type="number" id="nickBlockSize" min="8" max="80"></label>
+        <label>旋转°<input type="number" id="nickBlockRotate" min="-180" max="180" step="1"></label>
+        <button type="button" class="nick-block-del-btn" id="nickBlockDelete">删除文本块</button>
+      </div>
+    </div>
+    <div class="bg-editor-actions">
+      <button type="button" class="bg-btn ghost" id="nickLayoutReset">恢复默认</button>
+      <button type="button" class="bg-btn" id="nickLayoutCancel">取消</button>
+      <button type="button" class="bg-btn primary" id="nickLayoutSave">保存并应用</button>
+    </div>
+  </div>
+</div>
+
+<div id="replySheetMask" class="reply-sheet-mask" hidden>
+  <div class="reply-sheet" id="replySheet" role="dialog" aria-modal="true">
+    <div class="reply-sheet-head">
+      <span class="reply-sheet-title" id="replySheetTitle">回复</span>
+      <button type="button" class="reply-sheet-close" id="replySheetClose" aria-label="关闭">×</button>
+    </div>
+    <div class="reply-sheet-target" id="replySheetTarget"></div>
+    <textarea class="reply-input" id="replyInput" maxlength="1000" rows="3" placeholder="发一条友善的回复…"></textarea>
+    <div class="reply-sheet-foot">
+      <span class="reply-sheet-tip" id="replySheetTip"></span>
+      <button type="button" class="reply-sheet-send" id="replySendBtn">发送</button>
+    </div>
+  </div>
+</div>
+
+<div id="imageViewer" class="image-viewer" hidden>
+  <div class="image-viewer-stage" id="imageViewerStage">
+    <img id="imageViewerImg" alt="" referrerpolicy="no-referrer" draggable="false">
+  </div>
+  <div class="image-viewer-top">
+    <button type="button" class="image-viewer-btn" id="imageViewerDownload">下载原图</button>
+    <button type="button" class="image-viewer-btn close" id="imageViewerClose" aria-label="关闭">×</button>
+  </div>
+  <div class="image-viewer-hint" id="imageViewerHint">双指缩放 · 双击放大</div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://bili.local/checkers.js"></script>
+<script src="https://bili.local/hls.min.js"></script>
+<script src="https://bili.local/scripts/core/utils.js"></script>
+<script src="https://bili.local/scripts/core/settings.js"></script>
+<script src="https://bili.local/scripts/core/material.js"></script>
+<script src="https://bili.local/scripts/core/net.js"></script>
+<script src="https://bili.local/scripts/core/fingerprint.js"></script>
+<script src="https://bili.local/scripts/core/state.js"></script>
+<script src="https://bili.local/scripts/core/fx.js"></script>
+<script src="https://bili.local/scripts/ui/shell.js"></script>
+<script src="https://bili.local/scripts/ui/appearance.js"></script>
+<script src="https://bili.local/scripts/ui/plugin.js"></script>
+<script src="https://bili.local/scripts/ui/splash.js"></script>
+<script src="https://bili.local/scripts/ui/i18n.js"></script>
+<script src="https://bili.local/scripts/ui/nickname.js"></script>
+<script src="https://bili.local/scripts/ui/hardcore.js"></script>
+<script src="https://bili.local/scripts/ui/profile.js"></script>
+<script src="https://bili.local/scripts/ui/user-profile.js"></script>
+<script src="https://bili.local/scripts/ui/feed.js"></script>
+<script src="https://bili.local/scripts/video/player.js"></script>
+<script src="https://bili.local/scripts/video/ambient.js"></script>
+<script src="https://bili.local/scripts/video/actions.js"></script>
+<script src="https://bili.local/scripts/video/comments.js"></script>
+<script src="https://bili.local/scripts/video/danmaku.js"></script>
+<script src="https://bili.local/scripts/video/collection.js"></script>
+<script src="https://bili.local/scripts/live/live.js"></script>
+<script src="https://bili.local/scripts/ui/search.js"></script>
+<script src="https://bili.local/scripts/video/comment-actions.js"></script>
+<script src="https://bili.local/scripts/video/flow.js"></script>
+<script src="https://bili.local/scripts/ui/image-viewer.js"></script>
+<script src="https://bili.local/scripts/app.js"></script>
+</body>
+</html>

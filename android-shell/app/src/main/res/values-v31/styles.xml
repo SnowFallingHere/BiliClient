@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 系统启动页：背景保持深色，但去掉系统强制显示的应用图标（透明），
+         避免冷启动先闪一下“黑底 Logo”；真正的开屏图和 LOGO 动画由原生开屏层第一帧直接绘制 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#FB7299</item>
+        <item name="android:colorPrimaryDark">#12141A</item>
+        <item name="android:colorAccent">#FB7299</item>
+        <item name="android:colorControlHighlight">#33FB7299</item>
+        <item name="android:colorEdgeEffect">#FB7299</item>
+        <item name="android:windowBackground">#0F1114</item>
+        <item name="android:windowSplashScreenBackground">#0F1114</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_transparent</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

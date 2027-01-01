@@ -1,0 +1,31 @@
+# 用户明确要求不上传的本地探索脚本与抓包数据
+/js/
+/1.json
+
+# 第三方参考仓库（体积大，非本项目源码）
+/reference/
+
+# 本地临时文件 / 调试产物 / IDE 配置
+/debug.log
+/tree_current.png
+/BiliClient-*.apk
+/.screenshots/
+/.trae/
+/.vscode/
+
+# Android 构建产物与本地 SDK 路径
+/android-shell/.gradle/
+/android-shell/build/
+/android-shell/app/build/
+/android-shell/local.properties
+*.iml
+.idea/
+
+# 签名文件与签名配置（不要公开）
+/android-shell/app/*.jks
+/android-shell/app/keystore.properties
+
+# API 调试工具的本地 Cookie 与缓存
+/bili-api/cookies.local.json
+/bili-api/.cache/
+/bili-api/node_modules/

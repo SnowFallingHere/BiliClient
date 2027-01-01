@@ -1,0 +1,211 @@
+﻿  /* ================= 主题变量（后续新主题只需再加一个 [data-theme="xxx"] 块） ================= */
+  :root {
+    color-scheme: light;
+    --bg: #f6f7f8;
+    --surface: #ffffff;
+    --surface-2: #f1f2f3;
+    --text: #18191c;
+    --text-2: #61666d;
+    --sub: #9499a0;
+    --accent: #fb7299;
+    --accent-2: #ff9db7;
+    --accent-contrast: #ffffff;
+    --accent-soft: rgba(251, 114, 153, 0.12);
+    --border: #eceef0;
+    --topbar-bg: rgba(255, 255, 255, 0.92);
+    --topbar-border: rgba(0, 0, 0, 0.05);
+    --nav-bg: rgba(255, 255, 255, 0.92);
+    --nav-border: rgba(0, 0, 0, 0.05);
+    --nav-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+    --card-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+    --divider-line: #d9dce0;
+    --tree-line: #cfd4db;
+    --tree-line-strong: #b6bec9;
+    --placeholder: #e3e5e7;
+    --chip-bg: #f1f2f3;
+    --chip-text: #61666d;
+    --duration-bg: rgba(0, 0, 0, 0.72);
+    --duration-text: #ffffff;
+    --page-mask: rgba(0, 0, 0, 0.55);
+    --radius: 10px;
+    /* ================= 设计 Token（全站统一设计语言） =================
+       字阶：title 17 / 区标题 14.5 / 正文 15.5 / 次级 13 / 辅助 12 / 时间·IP 11.5 / 标签 10.5
+       圆角层级：卡 16 > 表面 12 > 控件 10 > 胶囊 14（胶囊仅用于 chip 类）
+       间距栅格：4 / 8 / 12 / 16；强调色主次：accent=激活态与主操作，金=等级荣誉，中性=游戏标签 */
+    --font-title: 17px;
+    --font-h2: 14.5px;
+    --font-body: 15.5px;
+    --font-sub: 13px;
+    --font-aux: 12px;
+    --font-time: 11.5px;
+    --font-tag: 10.5px;
+    --radius-card: 16px;
+    --radius-surface: 12px;
+    --radius-control: 10px;
+    --radius-chip: 14px;
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+    --ok: #3f9e6e;
+    --warn: #c98f2e;
+    --err: #d95757;
+    --text-disabled: var(--sub);
+    /* 操作组轻分组底（视频操作栏等）：一块共享表面，激活态用强调色 */
+    --group-bg: color-mix(in srgb, var(--surface-2) 58%, transparent);
+    --group-radius: var(--radius-surface);
+    /* ================= 玻璃材质：干净磨砂（Clean Frosted） =================
+       只有两样：半透明中性 surface + 共享噪点颗粒。不用任何渐变高光/白线描边。 */
+    --fx-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E");
+    /* 材质系统变量兜底（material.js 运行后会覆盖）：羽化渐晕/暗淡/边缘高亮/折射纹理/角色透明度 */
+    --mat-dim-a: 0;
+    --mat-edge-a: 0;
+    --mat-feather-px: 0px;
+    --mat-feather-shade: transparent;
+    --mat-spec-layer: none;
+    --mat-refract-layer: none;
+    --mat-mica-bg: none;
+    --alpha-nav: 76%;
+    --alpha-nav-amb: 66%;
+    --alpha-card: 84%;
+    --alpha-card-amb: 76%;
+    --alpha-float: 62%;
+    --alpha-replies: 38%;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1114;
+    --surface: #181b20;
+    --surface-2: #23272e;
+    --text: #e8eaed;
+    --text-2: #b5bac2;
+    --sub: #7d838d;
+    --accent: #fb7299;
+    --accent-2: #ff9db7;
+    --accent-contrast: #ffffff;
+    --accent-soft: rgba(251, 114, 153, 0.18);
+    --border: #262a31;
+    --topbar-bg: rgba(15, 17, 20, 0.92);
+    --topbar-border: rgba(255, 255, 255, 0.07);
+    --nav-bg: rgba(28, 31, 37, 0.94);
+    --nav-border: rgba(255, 255, 255, 0.08);
+    --nav-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 8px 20px rgba(0, 0, 0, 0.28);
+    --card-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    --divider-line: #2c3138;
+    --tree-line: #3d4654;
+    --tree-line-strong: #4f5b6d;
+    --placeholder: #23272e;
+    --chip-bg: #23272e;
+    --chip-text: #b5bac2;
+    --duration-bg: rgba(0, 0, 0, 0.72);
+    --duration-text: #ffffff;
+    --page-mask: rgba(0, 0, 0, 0.6);
+    --ok: #5cb98a;
+    --warn: #e0ad4e;
+    --err: #e86a6a;
+    --text-disabled: rgba(125, 131, 141, 0.75);
+    --group-bg: color-mix(in srgb, var(--surface-2) 52%, transparent);
+  }
+  :root[data-theme="bluewhite"] {
+    color-scheme: light;
+    --bg: #eef5fd;
+    --surface: #ffffff;
+    --surface-2: #e6f0fb;
+    --text: #132743;
+    --text-2: #48617f;
+    --sub: #7d93ad;
+    --accent: #2f7fe0;
+    --accent-2: #6fb5ff;
+    --accent-contrast: #ffffff;
+    --accent-soft: rgba(47, 127, 224, 0.12);
+    --border: #d8e6f6;
+    --topbar-bg: rgba(248, 252, 255, 0.92);
+    --topbar-border: rgba(30, 84, 145, 0.08);
+    --nav-bg: rgba(250, 253, 255, 0.94);
+    --nav-border: rgba(47, 127, 224, 0.14);
+    --nav-shadow: 0 6px 24px rgba(39, 99, 160, 0.16);
+    --card-shadow: 0 1px 5px rgba(36, 92, 150, 0.09);
+    --divider-line: #c9dcf0;
+    --tree-line: #bcd2e8;
+    --tree-line-strong: #96b7d9;
+    --placeholder: #dce9f7;
+    --chip-bg: #e6f0fb;
+    --chip-text: #48617f;
+    --duration-bg: rgba(18, 42, 72, 0.72);
+    --duration-text: #ffffff;
+    --page-mask: rgba(6, 24, 48, 0.55);
+  }
+  :root[data-theme="deepblue"] {
+    color-scheme: dark;
+    --bg: #071624;
+    --surface: #0e2236;
+    --surface-2: #17314b;
+    --text: #e8f1fb;
+    --text-2: #b3c7dc;
+    --sub: #7b93ac;
+    --accent: #4a9eff;
+    --accent-2: #82c2ff;
+    --accent-contrast: #ffffff;
+    --accent-soft: rgba(74, 158, 255, 0.16);
+    --border: #1b3550;
+    --topbar-bg: rgba(7, 22, 36, 0.92);
+    --topbar-border: rgba(255, 255, 255, 0.07);
+    --nav-bg: rgba(14, 34, 54, 0.94);
+    --nav-border: rgba(255, 255, 255, 0.08);
+    --nav-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 8px 20px rgba(0, 0, 0, 0.28);
+    --card-shadow: 0 1px 5px rgba(0, 0, 0, 0.35);
+    --divider-line: #1f3a55;
+    --tree-line: #2c4c6b;
+    --tree-line-strong: #3f6488;
+    --placeholder: #132b42;
+    --chip-bg: #17314b;
+    --chip-text: #b3c7dc;
+    --duration-bg: rgba(0, 0, 0, 0.72);
+    --duration-text: #ffffff;
+    --page-mask: rgba(0, 0, 0, 0.62);
+    --group-bg: color-mix(in srgb, var(--surface-2) 52%, transparent);
+  }
+  :root[data-base="dark"] {
+    color-scheme: dark;
+  }
+  :root[data-theme="matcha"] {
+    color-scheme: light;
+    --bg: #f3f7ee;
+    --surface: #ffffff;
+    --surface-2: #e8f0df;
+    --text: #1e2d1f;
+    --text-2: #53654f;
+    --sub: #7f9179;
+    --accent: #5a8f4a;
+    --accent-2: #8fbf78;
+    --accent-contrast: #ffffff;
+    --accent-soft: rgba(90, 143, 74, 0.13);
+    --border: #dbe7d1;
+    --topbar-bg: rgba(249, 252, 245, 0.92);
+    --topbar-border: rgba(45, 80, 35, 0.07);
+    --nav-bg: rgba(251, 253, 248, 0.94);
+    --nav-border: rgba(90, 143, 74, 0.14);
+    --nav-shadow: 0 6px 24px rgba(59, 95, 45, 0.15);
+    --card-shadow: 0 1px 5px rgba(59, 95, 45, 0.08);
+    --divider-line: #cdddc1;
+    --tree-line: #c2d5b5;
+    --tree-line-strong: #9fb890;
+    --placeholder: #e3eddb;
+    --chip-bg: #e8f0df;
+    --chip-text: #53654f;
+    --duration-bg: rgba(25, 42, 22, 0.72);
+    --duration-text: #ffffff;
+    --page-mask: rgba(15, 30, 12, 0.55);
+  }
+  html.theme-anim * {
+    transition: background-color 0.22s ease, color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease !important;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  button, input { -webkit-appearance: none; appearance: none; outline: none; font-family: inherit; }
+  button:focus, input:focus { outline: none; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  body { overflow-x: hidden; }
+  body.no-scroll, body.flow-open { overflow: hidden; }
+

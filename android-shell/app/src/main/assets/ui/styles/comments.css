@@ -1,0 +1,236 @@
+﻿  /* ---------------- 评论区：成分标签（单行横向滑动） ---------------- */
+  .comment-badges {
+    display: flex; align-items: center; gap: 4px;
+    height: 20px;
+    overflow-x: auto; overflow-y: hidden;
+    white-space: nowrap;
+    margin: 2px 0 4px;
+    padding-bottom: 0;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .comment-badges::-webkit-scrollbar { display: none; }
+  .comment-badges[hidden] { display: none; }
+  .comp-tag-placeholder {
+    opacity: 0.5;
+    background: transparent;
+    border-style: dashed;
+  }
+  .comp-tag {
+    display: inline-flex; align-items: center; gap: 3px;
+    flex-shrink: 0;
+    font-size: var(--font-tag); line-height: 17px;
+    padding: 1px 6px 1px 5px;
+    border-radius: var(--radius-chip);
+    background: color-mix(in srgb, var(--chip-bg) 64%, transparent);
+    color: var(--sub);
+    border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  }
+  .comp-tag img { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
+  .comp-tag .emoji { font-size: 11px; line-height: 1; }
+
+  /* ---------------- 评论区：主列表回复预览（附着式磨砂玻璃组） ----------------
+     结构：整组缩进对齐父评论正文列（36px 头像 + 10px 间距），左缘外一条从头像列中心
+     垂下的渐隐连接线建立从属关系；材质走统一磨砂配方的独立透明度角色（--alpha-replies），
+     不再是独立大卡片。树状结构保留在「查看全部」详情页。 */
+  .comment-replies {
+    position: relative;
+    margin: 6px 0 4px 46px;
+    padding: 1px 12px 1px 14px;
+    border: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+    border-radius: 12px;
+    background:
+      var(--mat-spec-layer, none),
+      var(--mat-refract-layer, none),
+      var(--fx-noise),
+      linear-gradient(rgba(0, 0, 0, var(--mat-dim-a, 0)), rgba(0, 0, 0, var(--mat-dim-a, 0))),
+      color-mix(in srgb, var(--surface) var(--role-alpha, 38%), transparent);
+    background-blend-mode: normal, overlay, normal, normal, normal, normal;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, var(--mat-edge-a, 0)),
+      inset 0 0 0 1px rgba(255, 255, 255, calc(var(--mat-edge-a, 0) * 0.45)),
+      inset 0 0 var(--mat-feather-px, 0px) var(--mat-feather-shade, transparent);
+  }
+  /* 轻连接线：从父评论头像列中心垂下，两端渐隐 */
+  .comment-replies::before {
+    content: ''; position: absolute; pointer-events: none;
+    left: -28px; top: -8px; bottom: 28px; width: 1.5px;
+    background: linear-gradient(180deg,
+      transparent 0%,
+      color-mix(in srgb, var(--tree-line) 72%, transparent) 26%,
+      color-mix(in srgb, var(--tree-line) 72%, transparent) 100%);
+    border-radius: 1px;
+  }
+  /* 回复条目节奏：轻留白 + 从内容列开始的最细分隔线（不横跨头像区） */
+  .comment-replies .reply-node > .comment-item {
+    padding: 9px 0 8px;
+    border-bottom: none;
+    position: relative;
+  }
+  .comment-replies .reply-node:not(:last-child) > .comment-item::after {
+    content: ''; position: absolute; left: 38px; right: 0; bottom: 0; height: 1px;
+    background: color-mix(in srgb, var(--border) 50%, transparent);
+    pointer-events: none;
+  }
+  /* Footer：强调色文字入口，替代原来的胶囊按钮 */
+  .show-replies-btn {
+    display: flex; align-items: center;
+    margin: 2px 0 4px; padding: 7px 0;
+    min-height: 32px;
+    border: none; border-radius: 0;
+    background: transparent;
+    color: var(--accent);
+    font-size: 12.5px; font-weight: 600; line-height: 1.4;
+    text-align: left;
+  }
+  .show-replies-btn:active { opacity: 0.6; }
+
+  /* ---------------- 评论详情：Reddit 式树状评论 ---------------- */
+  #detailReplies {
+    --tree-indent: 15px;         /* 每层缩进（第 4 层起收窄） */
+    --tree-line-w: 1.5px;        /* 连接线粗细 */
+    --tree-gap: 4px;             /* 横线终点距头像左侧的留白 */
+    --tree-node-pad-y: 9px;      /* 子评论上下内边距 */
+    --tree-avatar-size: 28px;    /* 子评论头像尺寸 */
+    --tree-curve-r: 8px;         /* 分支转折处的圆角半径 */
+    --tree-avatar-center: calc(var(--tree-node-pad-y) + var(--tree-avatar-size) / 2);
+  }
+  #detailReplies .reply-thread {
+    position: relative;
+    padding-left: var(--tree-indent);
+  }
+  #detailReplies .reply-thread[hidden] { display: none; }
+  /* 深层级（第 4 层起）收窄缩进，避免正文被挤得过窄 */
+  #detailReplies .reply-thread.tree-deep {
+    --tree-indent: 11px;
+    --tree-gap: 3px;
+  }
+  #detailReplies .reply-node { position: relative; }
+  #detailReplies .reply-node > .comment-item {
+    padding-top: var(--tree-node-pad-y);
+    padding-bottom: var(--tree-node-pad-y);
+    border-bottom: none;
+  }
+  #detailReplies .comment-item.sub .comment-avatar {
+    width: var(--tree-avatar-size);
+    height: var(--tree-avatar-size);
+  }
+  /* 分支连接线：::after 用左边框 + 下边框 + 圆角画「竖向 → 圆角转折 → 横向」的肘线，横线中心与头像中心严格对齐 */
+  #detailReplies .reply-node::after {
+    content: ''; position: absolute; box-sizing: border-box;
+    left: calc(-1 * var(--tree-indent));
+    top: 0;
+    width: calc(var(--tree-indent) - var(--tree-gap));
+    height: calc(var(--tree-avatar-center) + var(--tree-line-w) / 2);
+    border-left: var(--tree-line-w) solid var(--tree-line);
+    border-bottom: var(--tree-line-w) solid var(--tree-line);
+    border-bottom-left-radius: var(--tree-curve-r);
+    pointer-events: none;
+  }
+  /* 纵向主干线：非末节点从圆角起点继续向下贯穿，相邻节点首尾相接；末节点只留圆角收尾，不再向下延伸 */
+  #detailReplies .reply-node::before {
+    content: ''; position: absolute; box-sizing: border-box;
+    left: calc(-1 * var(--tree-indent));
+    top: calc(var(--tree-avatar-center) + var(--tree-line-w) / 2 - var(--tree-curve-r) - 1px);
+    bottom: 0;
+    width: var(--tree-line-w);
+    border-left: var(--tree-line-w) solid var(--tree-line);
+    pointer-events: none;
+  }
+  #detailReplies .reply-node:last-child::before {
+    display: none;
+  }
+  /* 折叠控制：位于主干分叉处的小圆钮（视觉 15px 不变，可点区域扩大为 36x36） */
+  #detailReplies .reply-toggle {
+    position: absolute;
+    left: calc(-1 * var(--tree-indent) - 18px + var(--tree-line-w) / 2);
+    top: calc(var(--tree-avatar-center) - 18px);
+    width: 36px; height: 36px;
+    padding: 0; border: none; background: transparent;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 2;
+  }
+  /* 深层级缩进较窄：可点区域仍保持 32x36，且不侵入头像 */
+  #detailReplies .tree-deep .reply-toggle {
+    left: calc(-1 * var(--tree-indent) - 16px);
+    width: 32px;
+  }
+  #detailReplies .reply-toggle-icon {
+    width: 15px; height: 15px; border-radius: 50%;
+    background: var(--surface);
+    border: 1px solid var(--tree-line-strong);
+    color: var(--tree-line-strong);
+    position: relative; display: block;
+    transition: border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+  }
+  #detailReplies .reply-toggle:active .reply-toggle-icon { transform: scale(0.88); }
+  #detailReplies .reply-toggle-icon::before,
+  #detailReplies .reply-toggle-icon::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    background: currentColor; border-radius: 1px;
+    transform: translate(-50%, -50%);
+    transition: transform 0.16s ease, opacity 0.16s ease;
+  }
+  #detailReplies .reply-toggle-icon::before { width: 7px; height: 1.5px; }
+  #detailReplies .reply-toggle-icon::after { width: 1.5px; height: 7px; opacity: 0; transform: translate(-50%, -50%) scaleY(0); }
+  /* 展开态显示「−」，折叠态显示「+」 */
+  #detailReplies .reply-toggle.collapsed .reply-toggle-icon::after { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
+  #detailReplies .reply-toggle.collapsed .reply-toggle-icon { color: var(--sub); }
+  /* 折叠后的提示胶囊 */
+  #detailReplies .reply-collapsed-tip {
+    display: inline-flex; align-items: center; gap: 4px;
+    margin: 1px 0 3px calc(var(--tree-avatar-size) + 10px);
+    padding: 4px 10px;
+    max-width: calc(100% - var(--tree-avatar-size) - 10px);
+    border: none; border-radius: 12px;
+    background: var(--surface-2); color: var(--text-2);
+    font-size: 12px; line-height: 1.5;
+    text-align: left;
+  }
+  #detailReplies .reply-collapsed-tip[hidden] { display: none; }
+  #detailReplies .reply-collapsed-tip:active { opacity: 0.75; }
+  #detailReplies .reply-collapsed-arrow {
+    color: var(--sub); font-size: 10px; line-height: 1;
+  }
+  .reply-loading {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 0 8px 4px;
+    font-size: 12px; color: var(--sub);
+  }
+  .show-replies-btn:active { opacity: 0.6; }
+  .comment-item.sub .comment-avatar { width: 28px; height: 28px; }
+  .comment-item.sub .comment-text { font-size: 14.5px; line-height: 1.55; }
+  .comment-item.sub .comment-user { font-size: 12.5px; }
+
+  /* 评论详情页（全局全屏层，视频页和流视频共用） */
+  .comment-detail {
+    position: fixed; inset: 0; z-index: 310;
+    background: var(--bg);
+    display: flex; flex-direction: column;
+    transform: translateX(100%);
+    transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  .comment-detail[hidden] { display: none; }
+  .comment-detail.show { transform: translateX(0); }
+  .detail-header {
+    flex-shrink: 0; height: 48px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .detail-back {
+    width: 32px; height: 32px; border-radius: 50%; border: none;
+    background: var(--surface-2); color: var(--text);
+    font-size: 22px; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0 2px 2px 0;
+  }
+  .detail-title { font-size: 15px; font-weight: 600; color: var(--text); }
+  .detail-count { margin-left: auto; font-size: 12px; color: var(--sub); }
+  .detail-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding-bottom: 0; background: var(--surface); }
+  /* 根评论：完整讨论上下文，比子评论多一档呼吸感，不做厚重卡片 */
+  .detail-root { background: var(--surface); padding: 4px 14px 8px; border-bottom: 1px solid var(--border); }
+  .detail-root .comment-item { padding: 12px 0 10px; }
+  .detail-replies { background: var(--surface); padding: 8px 14px 0; }
+  .detail-end-tip { padding: 16px 0 24px; text-align: center; font-size: 12px; color: var(--sub); letter-spacing: 1px; }
+

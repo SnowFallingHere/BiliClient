@@ -1,0 +1,11 @@
+{
+  "name": "bili-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "B站公开 Web API 封装（WBI 签名 / Cookie 管理）与阶段 2 验证 CLI",
+  "scripts": {
+    "verify": "node src/cli.mjs verify",
+    "cli": "node src/cli.mjs"
+  }
+}
