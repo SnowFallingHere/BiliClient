@@ -1,7 +1,35 @@
 /* ============ 插件系统（内置插件默认安装，可启用 / 停用 / 删除） ============ */
 var PLUGIN_STATE_KEY = 'bili_plugins_v1';
-/* 安装包不内置任何插件；插件框架保留，后续如有插件可按需加载/启用 */
+/* 安装包不内置任何插件：从应用插件目录（外部 files/plugins 或内部 files/plugins）动态发现 .js 插件 */
 var BUILTIN_PLUGINS = [];
+function pluginExternalCatalog() {
+  var arr = [];
+  try {
+    if (window.AndroidBridge && window.AndroidBridge.listExternalPlugins) {
+      var raw = window.AndroidBridge.listExternalPlugins() || '[]';
+      var list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        list.forEach(function (it) {
+          if (!it || !it.name || !/\.js$/i.test(it.name)) return;
+          var base = String(it.name).replace(/\.js$/i, '');
+          var id = base.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
+          if (!id) id = 'plugin';
+          var title = it.title || base.replace(/_/g, ' ');
+          var desc = (it.desc ? String(it.desc) : '') + ' · 外置插件（放入应用 files/plugins 目录）';
+          arr.push({ id: id, name: title, desc: desc, file: 'ext:' + it.name, external: true });
+        });
+      }
+    }
+  } catch (e) {}
+  return arr;
+}
+function pluginRefreshCatalog() {
+  var next = pluginExternalCatalog();
+  BUILTIN_PLUGINS.length = 0;
+  next.forEach(function (p) { BUILTIN_PLUGINS.push(p); });
+  return next;
+}
+pluginRefreshCatalog();
 var pluginState = (function () {
   try { return JSON.parse(localStorage.getItem(PLUGIN_STATE_KEY) || '{}') || {}; } catch (e) { return {}; }
 })();
@@ -15,6 +43,7 @@ function pluginSaveState() {
   try { localStorage.setItem(PLUGIN_STATE_KEY, JSON.stringify(pluginState)); } catch (e) {}
 }
 function pluginRowsHtml() {
+  pluginRefreshCatalog();
   var rows = '';
   BUILTIN_PLUGINS.forEach(function (p) {
     var st = pluginGetEntry(p.id);
@@ -587,10 +616,20 @@ function pluginDispose() {
 }
 function pluginLoadSource(plugin) {
   if (pluginCodeCache[plugin.id]) return Promise.resolve(pluginCodeCache[plugin.id]);
+  if (plugin.external) {
+    try {
+      if (window.AndroidBridge && window.AndroidBridge.readExternalPlugin) {
+        var fn = String(plugin.file || '').replace(/^ext:/, '');
+        var txt = window.AndroidBridge.readExternalPlugin(fn);
+        if (txt) { pluginCodeCache[plugin.id] = txt; return Promise.resolve(txt); }
+      }
+    } catch (e) {}
+    return Promise.reject(new Error('插件文件读取失败'));
+  }
   try {
     if (window.AndroidBridge && window.AndroidBridge.readAsset) {
-      var txt = window.AndroidBridge.readAsset(plugin.file);
-      if (txt) { pluginCodeCache[plugin.id] = txt; return Promise.resolve(txt); }
+      var assetTxt = window.AndroidBridge.readAsset(plugin.file);
+      if (assetTxt) { pluginCodeCache[plugin.id] = assetTxt; return Promise.resolve(assetTxt); }
     }
   } catch (e) {}
   return fetch(plugin.file).then(function (r) { return r.text(); }).then(function (t) {
@@ -624,6 +663,7 @@ function pluginStart(plugin, view) {
   });
 }
 function pluginInitGlobal() {
+  pluginRefreshCatalog();
   pluginRuntime.loc = { path: '/', search: '', hash: '' };
   pluginRuntime.view = null;
   var plugin = null;
@@ -789,7 +829,8 @@ function settingsCardHtml() {
     '<div class="setting-row" id="pageBgSettings" style="margin-top:4px">' + pageBgRowsHtml() + '</div>' +
     '<div class="settings-subtitle">插件</div>' +
     '<div class="setting-row" id="pluginSettings" style="margin-top:4px">' + pluginRowsHtml() + '</div>' +
-    '<div class="setting-tip">安装包不内置插件，仅保留插件加载框架</div>' +
+    '<div class="nick-setting-row" style="margin-top:6px"><button type="button" class="nick-setting-btn" id="pluginRefreshBtn">刷新插件</button></div>' +
+    '<div class="setting-tip">安装包不内置插件：把 .js 插件放到 /Android/data/com.example.biliclient/files/plugins/（可用 adb push）后点刷新</div>' +
     '<div class="settings-subtitle">账号</div>' +
     '<div class="setting-row" style="margin-top:4px">' +
       '<button type="button" class="profile-action" id="accountBtn" style="width:100%">账号管理 · 退出登录</button>' +
@@ -939,6 +980,19 @@ function bindSettings() {
       if (wrap && !wrap.querySelector('.plugin-row')) wrap.innerHTML = '<div class="p-empty" style="padding:10px 0">暂无插件</div>';
       showToast('插件已删除');
     });
+  });
+  var pluginRefreshBtn = document.getElementById('pluginRefreshBtn');
+  if (pluginRefreshBtn) pluginRefreshBtn.addEventListener('click', function () {
+    pluginCodeCache = {};
+    pluginRefreshCatalog();
+    pluginRefreshRowsUi();
+    var hasEnabled = BUILTIN_PLUGINS.some(function (p) { var st = pluginState[p.id]; return st && st.enabled && !st.deleted; });
+    if (hasEnabled) {
+      pluginDispose();
+      pluginInitGlobal();
+      if (state.overlayOpen && state.videoData) pluginUpdateVideo(state.videoData);
+    }
+    showToast('插件列表已刷新');
   });
   var storageRefreshBtn = document.getElementById('storageRefreshBtn');
   if (storageRefreshBtn) storageRefreshBtn.addEventListener('click', refreshStorageSummary);

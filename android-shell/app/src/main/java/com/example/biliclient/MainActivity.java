@@ -546,6 +546,24 @@ public class MainActivity extends Activity {
         }
 
         @android.webkit.JavascriptInterface
+        public String listExternalPlugins() {
+            try {
+                return PluginStore.list(MainActivity.this);
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public String readExternalPlugin(String fileName) {
+            try {
+                return PluginStore.read(MainActivity.this, fileName);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @android.webkit.JavascriptInterface
         public long getCacheSizeBytes() {
             try {
                 long size = dirSizeBytes(getCacheDir());

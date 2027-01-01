@@ -86,10 +86,21 @@ keyPassword=******
 
 未提供签名文件时仍可构建 Debug 版，Release 构建不会自动签名。签名密钥与 `keystore.properties` 不随仓库分发。
 
+## 外置插件（可选）
+
+安装包**不内置任何插件**，但保留插件加载框架，支持从应用插件目录动态加载 `.js` 插件（首次启动 App 会自动创建目录）：
+
+```bash
+# 先启动一次 App 让应用创建 plugins 目录，然后推送插件文件
+adb push bili_collection_manager.js /sdcard/Android/data/com.example.biliclient/files/plugins/
+```
+
+推入后打开「设置 → 插件」点「刷新插件」即可看到并启用；也可重启 App 自动发现。插件文件只保存在手机本地，不会进入 APK 或本仓库。
+
 ## 说明与声明
 
 - 本项目为个人学习/自用项目，不破解大会员、付费内容、DRM 或验证码体系，仅使用官方公开接口与扫码登录。
-- 安装包**不内置任何插件**，仅保留插件加载框架。
+- 安装包**不内置任何插件**，仅保留插件加载框架（见上方「外置插件」）。
 - 登录 Cookie 仅保存在本机，不随仓库分发；请控制接口请求频率，避免触发风控。
 - 接口可能随 B 站调整而变化，相关记录见 [BiliClient-API.md](BiliClient-API.md)。
 
