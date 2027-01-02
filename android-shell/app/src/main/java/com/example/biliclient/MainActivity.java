@@ -195,6 +195,7 @@ public class MainActivity extends Activity {
             try {
                 String direct = LanzouUpdater.resolveDirectUrl(filePageUrl);
                 if (direct == null || direct.isEmpty()) throw new IOException("未解析到下载地址");
+                Log.i("BiliUpdate", "lanzou direct: " + direct.substring(0, Math.min(90, direct.length())));
                 downloadUpdateApkFromDirect(direct);
             } catch (Exception e) {
                 updateDownloading = false;
@@ -230,6 +231,8 @@ public class MainActivity extends Activity {
                 okhttp3.Request req = new okhttp3.Request.Builder().url(currentUrl)
                         .header("User-Agent", DESKTOP_UA)
                         .header("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*")
+                        // 关键：带上 Accept-Language 才会被蓝奏云当作真实浏览器直接 302 到 APK；缺省会被拦到“验证并下载”页
+                        .header("Accept-Language", "zh-CN,zh;q=0.9")
                         .header("Referer", "https://wwauf.lanzouw.com/")
                         .build();
                 okhttp3.Response resp = client.newCall(req).execute();
@@ -257,6 +260,8 @@ public class MainActivity extends Activity {
                 } finally {
                     try { body.close(); } catch (Exception ignored) {}
                 }
+                Log.i("BiliUpdate", "fetch code=" + resp.code() + " ct=" + resp.header("Content-Type") + " total=" + total
+                        + " final=" + resp.request().url().host());
                 if (total <= 0) throw new IOException("下载内容为空");
                 if (headLen >= 2 && head[0] == 0x50 && head[1] == 0x4B) {
                     gotApk = true;
@@ -863,6 +868,15 @@ public class MainActivity extends Activity {
                     }
                 }
             });
+        }
+
+        @android.webkit.JavascriptInterface
+        public String githubCheckUpdate(String repo) {
+            try {
+                return GithubUpdater.latestApkJson(repo);
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"GitHub 检测失败\"}";
+            }
         }
 
         @android.webkit.JavascriptInterface
