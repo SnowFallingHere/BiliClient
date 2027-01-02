@@ -11,9 +11,9 @@
 - **GitHub Releases**：[https://github.com/SnowFallingHere/BiliClient/releases/latest](https://github.com/SnowFallingHere/BiliClient/releases/latest)
 - **蓝奏云**：[https://wwauf.lanzouw.com/b0o0surbg](https://wwauf.lanzouw.com/b0o0surbg)（访问密码：`7aev`）
 
-安装时需允许「未知来源应用」；部分系统如弹出 Play Protect 或纯净模式提示，选择继续安装即可。App 内更新会先走 GitHub Releases 直链，失败时自动回退蓝奏云。
+安装时需允许「未知来源应用」；部分系统如弹出 Play Protect 或纯净模式提示，选择继续安装即可。App 内更新优先走蓝奏云（国内直连），失败时自动回退 GitHub Releases。
 
-当前版本：**v1.0.6**（正式签名，Release 构建，安装包不内置任何插件）
+当前版本：**v1.0.7**（正式签名，Release 构建，安装包不内置任何插件）
 
 ## 截图
 
@@ -95,7 +95,7 @@ keyPassword=******
 
 - **每次推送 / 发布必须自动将版本号加 0.01**：版本号末位递增一位，即 `1.0.0 → 1.0.1 → 1.0.2`，同时 `versionCode` 自动 +1。
 - 发布使用 `node scripts/lanzou-release.mjs`：脚本会自动将 `android-shell/app/build.gradle` 的版本号 +0.01、构建 Release APK，并上传到蓝奏云固定分享文件夹，更新 `local-secrets/lanzou-latest.json`（登录会话与凭据只保存在本地 `local-secrets/`，不提交到仓库）。
-- 同时创建 GitHub Release 并上传同名 APK 附件（`gh release create vX.Y.Z BiliClient-X.Y.Z-release.apk`）；App 内更新优先读取 GitHub Releases 最新附件，GitHub 不可用或没有更新版本时回退蓝奏云。
+- 同时创建 GitHub Release 并上传同名 APK 附件（`gh release create vX.Y.Z BiliClient-X.Y.Z-release.apk`）；App 内更新两个源都会检查并取较高版本，同版本优先蓝奏云（国内直连），下载或解析失败时自动切换到另一源重试（蓝奏云 ⇄ GitHub 双向回退）。
 
 ## 外置插件（可选）
 

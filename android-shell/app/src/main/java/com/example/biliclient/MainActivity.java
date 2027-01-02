@@ -179,10 +179,11 @@ public class MainActivity extends Activity {
         updateDownloading = true;
         updateDownloadStatusToJs("downloading", "");
         try { Toast.makeText(MainActivity.this, "已开始下载更新包，完成后自动调起安装", Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
-        new Thread(() -> downloadUpdateApkFromDirect(url, fallbackFolderUrl, fallbackPwd)).start();
+        new Thread(() -> downloadUpdateApkFromDirect(url, null, fallbackFolderUrl, fallbackPwd)).start();
     }
 
-    private void startLanzouUpdateDownload(final String filePageUrl) {
+    /** 蓝奏云主下载源：解析分享页直链后下载；解析或下载失败时自动切到 fallbackUrl（GitHub 备用直链）。 */
+    private void startLanzouUpdateDownload(final String filePageUrl, final String fallbackUrl) {
         if (updateDownloading) {
             updateDownloadStatusToJs("downloading", "");
             try { Toast.makeText(MainActivity.this, "更新包正在下载中", Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
@@ -196,10 +197,19 @@ public class MainActivity extends Activity {
                 String direct = LanzouUpdater.resolveDirectUrl(filePageUrl);
                 if (direct == null || direct.isEmpty()) throw new IOException("未解析到下载地址");
                 Log.i("BiliUpdate", "lanzou direct: " + direct.substring(0, Math.min(90, direct.length())));
-                downloadUpdateApkFromDirect(direct, null, null);
+                downloadUpdateApkFromDirect(direct, fallbackUrl, null, null);
             } catch (Exception e) {
-                updateDownloading = false;
                 final String reason = e.getMessage() == null ? "蓝奏云解析失败" : e.getMessage();
+                if (fallbackUrl != null && fallbackUrl.startsWith("https://")) {
+                    Log.i("BiliUpdate", "lanzou resolve failed (" + reason + "), trying direct fallback");
+                    updateDownloadStatusToJs("downloading", "");
+                    mainHandler.post(() -> {
+                        try { Toast.makeText(MainActivity.this, "蓝奏云解析失败，正在切换备用源…", Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
+                    });
+                    downloadUpdateApkFromDirect(fallbackUrl, null, null, null);
+                    return;
+                }
+                updateDownloading = false;
                 updateDownloadStatusToJs("failed", reason);
                 mainHandler.post(() -> {
                     try { Toast.makeText(MainActivity.this, "更新包解析失败：" + reason, Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
@@ -208,7 +218,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void downloadUpdateApkFromDirect(final String url, final String fallbackFolderUrl, final String fallbackPwd) {
+    private void downloadUpdateApkFromDirect(final String url, final String fallbackUrl, final String fallbackFolderUrl, final String fallbackPwd) {
         okhttp3.Response lastResp = null;
         File tmp = null;
         try {
@@ -319,7 +329,16 @@ public class MainActivity extends Activity {
             if (tmp != null) {
                 try { tmp.delete(); } catch (Exception ignored) {}
             }
-            // 主源下载失败（超时/被断开/内容异常）：自动切蓝奏云备用源再试一次
+            // 主源下载失败（超时/被断开/内容异常）：先试备用直链（蓝奏云主源 → GitHub 备源），再试备用文件夹（GitHub 主源 → 蓝奏云备源）
+            if (fallbackUrl != null && fallbackUrl.startsWith("https://")) {
+                Log.i("BiliUpdate", "primary download failed (" + reason + "), trying direct fallback");
+                updateDownloadStatusToJs("downloading", "");
+                mainHandler.post(() -> {
+                    try { Toast.makeText(MainActivity.this, "主下载源失败，正在切换备用源…", Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
+                });
+                downloadUpdateApkFromDirect(fallbackUrl, null, null, null);
+                return;
+            }
             if (fallbackFolderUrl != null && fallbackFolderUrl.startsWith("https://")) {
                 Log.i("BiliUpdate", "primary download failed (" + reason + "), trying lanzou fallback");
                 try {
@@ -332,7 +351,7 @@ public class MainActivity extends Activity {
                     String direct = pageUrl.isEmpty() ? "" : LanzouUpdater.resolveDirectUrl(pageUrl);
                     if (direct != null && !direct.isEmpty()) {
                         Log.i("BiliUpdate", "lanzou fallback direct obtained");
-                        downloadUpdateApkFromDirect(direct, null, null);
+                        downloadUpdateApkFromDirect(direct, null, null, null);
                         return;
                     }
                     Log.w("BiliUpdate", "lanzou fallback unavailable: " + info.optString("error", "no direct"));
@@ -911,7 +930,7 @@ public class MainActivity extends Activity {
         }
 
         @android.webkit.JavascriptInterface
-        public void downloadAndInstallLanzouUpdate(final String filePageUrl) {
+        public void downloadAndInstallLanzouUpdate(final String filePageUrl, final String fallbackUrl) {
             runOnUiThread(() -> {
                 try {
                     if (filePageUrl == null || !filePageUrl.startsWith("https://")) {
@@ -919,7 +938,8 @@ public class MainActivity extends Activity {
                         Toast.makeText(MainActivity.this, "更新地址无效", Toast.LENGTH_LONG).show();
                         return;
                     }
-                    startLanzouUpdateDownload(filePageUrl);
+                    String fb = (fallbackUrl != null && fallbackUrl.startsWith("https://")) ? fallbackUrl : "";
+                    startLanzouUpdateDownload(filePageUrl, fb);
                 } catch (Exception e) {
                     updateDownloadStatusToJs("failed", e.getMessage() == null ? "无法开始下载" : e.getMessage());
                 }

@@ -14,6 +14,7 @@ var appUpdateState = {
   apkUrl: '',
   apkName: '',
   apkSize: 0,
+  githubUrl: '',
   publishedAt: '',
   status: 'idle',
   error: '',
@@ -126,6 +127,7 @@ function applyUpdateInfo(source, info, opts) {
   appUpdateState.apkUrl = String(source === 'github' ? ((info && info.apkUrl) || '') : ((info && info.filePageUrl) || ''));
   appUpdateState.apkName = String((info && info.name) || '');
   appUpdateState.apkSize = source === 'github' ? (Number(info && info.size) || 0) : 0;
+  appUpdateState.githubUrl = '';
   appUpdateState.lastCheckedAt = Date.now();
   if (compareAppVersions(latest, updateCurrentVersion()) > 0) {
     appUpdateState.status = appUpdateState.apkUrl ? 'available' : 'noasset';
@@ -155,21 +157,25 @@ function checkForAppUpdate(opts) {
     if (opts.manual) showToast('检查更新失败：' + msg);
     return appUpdateState;
   }
-  // 先查 GitHub Releases（稳定直链）；GitHub 不可用或没有更新版本时回退蓝奏云
-  return fetchLatestGithubRelease().then(function (info) {
-    var gLatest = String((info && info.version) || '').trim().replace(/^v/i, '');
-    if (gLatest && compareAppVersions(gLatest, updateCurrentVersion()) > 0) {
-      return applyUpdateInfo('github', info, opts);
+  // 蓝奏云为主渠道（国内通用），GitHub Releases 为备用/保底：
+  // 两个源都查、任一失败不影响；版本号更高的优先，同版本优先蓝奏云；下载失败时由原生侧自动切到另一源
+  var lanzouTask = fetchLatestLanzouRelease().then(function (info) { return { source: 'lanzou', info: info }; }, function () { return null; });
+  var githubTask = fetchLatestGithubRelease().then(function (info) { return { source: 'github', info: info }; }, function () { return null; });
+  return Promise.all([lanzouTask, githubTask]).then(function (arr) {
+    var l = arr[0], g = arr[1];
+    if (!l && !g) throw new Error('无法连接更新源');
+    var gUrl = (g && g.info && g.info.apkUrl) ? String(g.info.apkUrl) : '';
+    var picked;
+    if (l && g) {
+      var lLatest = String((l.info && l.info.version) || '').trim().replace(/^v/i, '');
+      var gLatest = String((g.info && g.info.version) || '').trim().replace(/^v/i, '');
+      picked = compareAppVersions(gLatest, lLatest) > 0 ? g : l;
+    } else {
+      picked = l || g;
     }
-    return fetchLatestLanzouRelease().then(function (linfo) {
-      var lLatest = String((linfo && linfo.version) || '').trim().replace(/^v/i, '');
-      if (gLatest && compareAppVersions(gLatest, lLatest) > 0) return applyUpdateInfo('github', info, opts);
-      return applyUpdateInfo('lanzou', linfo, opts);
-    }, function () {
-      return applyUpdateInfo('github', info, opts);
-    });
-  }, function () {
-    return fetchLatestLanzouRelease().then(function (linfo) { return applyUpdateInfo('lanzou', linfo, opts); });
+    var st = applyUpdateInfo(picked.source, picked.info, opts);
+    if (st.status === 'available' || st.status === 'noasset') appUpdateState.githubUrl = gUrl;
+    return st;
   }).catch(fail);
 }
 function startUpdateDownload() {
@@ -189,7 +195,7 @@ function startUpdateDownload() {
     if (appUpdateState.source === 'github') {
       window.AndroidBridge.downloadAndInstallUpdate(appUpdateState.apkUrl, appUpdateState.apkName, LANZOU_FOLDER_URL, LANZOU_FOLDER_PWD);
     } else {
-      window.AndroidBridge.downloadAndInstallLanzouUpdate(appUpdateState.apkUrl);
+      window.AndroidBridge.downloadAndInstallLanzouUpdate(appUpdateState.apkUrl, appUpdateState.githubUrl || '');
     }
   } catch (e) {
     appUpdateState.status = 'downloadError';
@@ -238,7 +244,7 @@ function updateRenderSettingsUI() {
   var checkBtn = document.getElementById('updateCheckBtn');
   var dlBtn = document.getElementById('updateDownloadBtn');
   var s = appUpdateState.status;
-  var text = '每 30 分钟自动检查更新（GitHub / 蓝奏云）';
+  var text = '每 30 分钟自动检查更新（蓝奏云 / GitHub）';
   if (s === 'checking') text = '正在检查更新…';
   else if (s === 'latest') {
     text = '已是最新版本 v' + updateCurrentVersion();
@@ -276,7 +282,7 @@ function updateSettingsSectionHtml() {
   return '<div class="settings-subtitle">关于与更新</div>' +
     '<div class="setting-row" style="margin-top:4px">' +
       '<div class="setting-label">当前版本 <span id="appVersionText">v' + esc(updateCurrentVersion()) + '</span></div>' +
-      '<div class="setting-tip" id="updateStatusText">每 30 分钟自动检查更新（GitHub / 蓝奏云）</div>' +
+      '<div class="setting-tip" id="updateStatusText">每 30 分钟自动检查更新（蓝奏云 / GitHub）</div>' +
       '<div class="nick-setting-row">' +
         '<button type="button" class="nick-setting-btn" id="updateCheckBtn">检查更新</button>' +
         '<button type="button" class="nick-setting-btn primary" id="updateDownloadBtn" hidden>下载并安装</button>' +
