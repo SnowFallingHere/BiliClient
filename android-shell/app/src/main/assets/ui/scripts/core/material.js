@@ -131,11 +131,11 @@ function applyMaterial() {
   var dyn = glass === 'full' ? 1 : (glass === 'light' ? 0.55 : 0);
   var offBoost = glass === 'off' ? 16 : (glass === 'light' ? -4 : 0);
 
-  /* 磨砂 → 噪点透明度 */
-  var noiseA = (p.frost / 100) * 0.10 * (glass === 'off' ? 0.5 : (glass === 'light' ? 0.75 : 1));
+  /* 磨砂 → 噪点透明度：亮色主题噪点会把白底拉灰，强度压低到约 1/3 */
+  var noiseA = (p.frost / 100) * 0.10 * (glass === 'off' ? 0.5 : (glass === 'light' ? 0.75 : 1)) * (dark ? 1 : 0.32);
   root.style.setProperty('--fx-noise', matNoiseUri(noiseA));
-  /* 暗淡 → 压暗叠层（暗色用黑、亮色用略冷黑少量） */
-  var dimA = (p.dim / 100) * (dark ? 0.5 : 0.32);
+  /* 暗淡 → 压暗叠层：只在暗色主题叠加；亮色主题叠黑会在白底上形成灰膜（顶栏/卡片发灰的根因），统一为 0 */
+  var dimA = dark ? (p.dim / 100) * 0.5 : 0;
   root.style.setProperty('--mat-dim-a', dimA.toFixed(3));
   /* 边缘高亮 → 顶部 specular 层 + 1px 亮线 */
   var edgeA = (p.edge / 100) * 0.4 * dyn;
@@ -155,14 +155,16 @@ function applyMaterial() {
   var base = mat === 'glass' ? { nav: 56, card: 72, float: 46, replies: 28 }
     : mat === 'mica' ? { nav: 82, card: 90, float: 76, replies: 52 }
       : { nav: 68, card: 80, float: 60, replies: 38 };
-  function roleA(b) {
-    var v = b + offBoost + (p.dim - 50) * 0.16 + (dark ? 0 : 6);
-    return Math.max(22, Math.min(97, Math.round(v))) + '%';
+  /* 亮色主题抬高不透明度下限：面板/卡片接近实体同色，避免透底后与页面背景产生色差；暗色保留材质透感 */
+  function roleA(b, minLight) {
+    var v = b + offBoost + (p.dim - 50) * 0.16 + (dark ? 0 : 14);
+    if (!dark) v = Math.max(minLight, v);
+    return Math.max(22, Math.min(dark ? 97 : 99, Math.round(v))) + '%';
   }
-  root.style.setProperty('--alpha-nav', roleA(base.nav));
-  root.style.setProperty('--alpha-card', roleA(base.card));
-  root.style.setProperty('--alpha-float', roleA(base.float));
-  root.style.setProperty('--alpha-replies', roleA(base.replies));
+  root.style.setProperty('--alpha-nav', roleA(base.nav, 96));
+  root.style.setProperty('--alpha-card', roleA(base.card, 97));
+  root.style.setProperty('--alpha-float', roleA(base.float, 92));
+  root.style.setProperty('--alpha-replies', roleA(base.replies, 86));
   /* 氛围光开启时面板更透一档（透出画布光） */
   var ambOn = settings.ambient !== 'off';
   var ambDelta = ambOn ? 10 : 0;

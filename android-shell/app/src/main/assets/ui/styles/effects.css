@@ -218,6 +218,15 @@
       inset 0 0 0 1px rgba(255, 255, 255, calc(var(--mat-edge-a, 0) * 0.45)),
       inset 0 0 var(--mat-feather-px, 0px) var(--mat-feather-shade, transparent);
   }
+  /* 用户设置了自定义页面背景图时：顶栏不铺任何底色，只保留半透明磨砂质感（共享噪点纹理 + 轻模糊） */
+  html[data-page-bg="on"] .topbar {
+    background: var(--fx-noise) !important;
+    background-color: transparent !important;
+    border-bottom-color: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
   /* 弹幕发送栏保持实体底：评论区/推荐从其后方滚过时完全遮挡，不透出后面内容 */
   .video-overlay .dm-bar { background: var(--surface) !important; }
   /* 保留各固定组件原有的层级投影 */

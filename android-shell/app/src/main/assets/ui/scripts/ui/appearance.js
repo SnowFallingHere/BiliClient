@@ -302,6 +302,11 @@ function ensureBakedBg(token, page, cfg, vsrc) {
 function applyPageBackground() {
   var key = currentBgPageKey();
   var cfg = pageBgConfig[key];
+  /* 标记当前页是否使用自定义背景图：供顶栏切换为无色半透明磨砂样式（见 effects.css） */
+  try {
+    if (cfg) document.documentElement.setAttribute('data-page-bg', 'on');
+    else document.documentElement.removeAttribute('data-page-bg');
+  } catch (e) {}
   if (!cfg) {
     pageBgLayer.hidden = true;
     pageBgImg.removeAttribute('src');

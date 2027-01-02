@@ -128,7 +128,8 @@
   html[data-glass="full"] .rel-item,
   html[data-glass="full"] .search-item,
   html[data-glass="full"] .fav-row {
-    background: color-mix(in srgb, var(--surface) 40%, transparent) !important;
+    /* 与卡片同源：用统一角色透明度（亮色近乎实体、暗色保留透感），不再写死 40% 透底导致色差 */
+    background: color-mix(in srgb, var(--surface) var(--alpha-card, 94%), transparent) !important;
     border-radius: 8px;
   }
 

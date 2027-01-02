@@ -313,7 +313,7 @@
     height: 44px; padding: 0 7px 0 14px;
     border-radius: 22px;
     border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    background: color-mix(in srgb, var(--surface) var(--alpha-float, 92%), transparent);
     color: var(--sub);
     box-shadow: var(--card-shadow);
     text-align: left;

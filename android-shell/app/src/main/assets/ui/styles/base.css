@@ -12,11 +12,12 @@
     --accent-contrast: #ffffff;
     --accent-soft: rgba(251, 114, 153, 0.12);
     --border: #eceef0;
-    --topbar-bg: rgba(255, 255, 255, 0.92);
-    --topbar-border: rgba(0, 0, 0, 0.05);
-    --nav-bg: rgba(255, 255, 255, 0.92);
+    /* 亮色主题：顶栏/导航取纯白实体色（与卡片同源），分割感只留极淡描边 + 轻投影，避免白底透底发灰 */
+    --topbar-bg: #ffffff;
+    --topbar-border: rgba(0, 0, 0, 0.035);
+    --nav-bg: #ffffff;
     --nav-border: rgba(0, 0, 0, 0.05);
-    --nav-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+    --nav-shadow: 0 4px 16px rgba(0, 0, 0, 0.10);
     --card-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
     --divider-line: #d9dce0;
     --tree-line: #cfd4db;
@@ -116,9 +117,9 @@
     --accent-contrast: #ffffff;
     --accent-soft: rgba(47, 127, 224, 0.12);
     --border: #d8e6f6;
-    --topbar-bg: rgba(248, 252, 255, 0.92);
-    --topbar-border: rgba(30, 84, 145, 0.08);
-    --nav-bg: rgba(250, 253, 255, 0.94);
+    --topbar-bg: #f8fcff;
+    --topbar-border: rgba(30, 84, 145, 0.04);
+    --nav-bg: #fafdff;
     --nav-border: rgba(47, 127, 224, 0.14);
     --nav-shadow: 0 6px 24px rgba(39, 99, 160, 0.16);
     --card-shadow: 0 1px 5px rgba(36, 92, 150, 0.09);
@@ -178,9 +179,9 @@
     --accent-contrast: #ffffff;
     --accent-soft: rgba(90, 143, 74, 0.13);
     --border: #dbe7d1;
-    --topbar-bg: rgba(249, 252, 245, 0.92);
-    --topbar-border: rgba(45, 80, 35, 0.07);
-    --nav-bg: rgba(251, 253, 248, 0.94);
+    --topbar-bg: #f9fcf5;
+    --topbar-border: rgba(45, 80, 35, 0.04);
+    --nav-bg: #fbfdf8;
     --nav-border: rgba(90, 143, 74, 0.14);
     --nav-shadow: 0 6px 24px rgba(59, 95, 45, 0.15);
     --card-shadow: 0 1px 5px rgba(59, 95, 45, 0.08);

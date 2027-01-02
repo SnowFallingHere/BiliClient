@@ -165,7 +165,7 @@
   .search-filters {
     position: absolute; left: 0; right: 0; top: 0; z-index: 20;
     padding: 6px 0 4px;
-    background: color-mix(in srgb, var(--surface) 75%, transparent);
+    background: color-mix(in srgb, var(--surface) var(--role-alpha, 94%), transparent);
     border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
     box-shadow: 0 4px 12px color-mix(in srgb, var(--bg) 30%, transparent);
     transform: translateY(0);
@@ -179,14 +179,14 @@
     pointer-events: none;
   }
   .search-filters[hidden] { display: none; }
-  /* 覆盖全局材质透明度，筛选栏固定 75% 不透明，保留材质高光/纹理层 */
+  /* 筛选栏沿用统一角色透明度（亮色近实体、暗色保留透感），不再写死 75% 造成与背景色差 */
   html .search-filters {
     background:
       var(--mat-spec-layer, none),
       var(--mat-refract-layer, none),
       var(--fx-noise),
       linear-gradient(rgba(0, 0, 0, var(--mat-dim-a, 0)), rgba(0, 0, 0, var(--mat-dim-a, 0))),
-      color-mix(in srgb, var(--surface) 75%, transparent) !important;
+      color-mix(in srgb, var(--surface) var(--role-alpha, 94%), transparent) !important;
     background-blend-mode: normal, overlay, normal, normal, normal, normal;
   }
   .filter-row {
