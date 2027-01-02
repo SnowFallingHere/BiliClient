@@ -2,6 +2,8 @@
   .video-overlay {
     position: fixed;
     inset: 0;
+    /* 透明状态栏：视频页从状态栏下方开始，顶部留出主题底色条，避免状态栏图标压在视频/控件上 */
+    top: var(--safe-top, env(safe-area-inset-top, 0px));
     z-index: 100;
     background: var(--bg);
     overflow: hidden;
@@ -740,6 +742,7 @@
   .live-room-overlay {
     position: fixed;
     inset: 0;
+    top: var(--safe-top, env(safe-area-inset-top, 0px));
     z-index: 110;
     background: var(--bg);
     transform: translateY(100%);

@@ -448,6 +448,8 @@ public class MainActivity extends Activity {
     private String adaptScript;
     private String adaptVideoScript;
     private boolean localUiLoaded = false;
+    // 透明状态栏 + 内容延伸到状态栏下方：状态栏高度（设备 px），通过 --safe-top 传给页面
+    private volatile int safeAreaTopPx = 0;
 
     // 媒体音量 / 窗口亮度（视频手势桥接）
     private AudioManager audioManager;
@@ -468,11 +470,109 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQ = 4321;
     private android.webkit.ValueCallback<android.net.Uri[]> filePathCallback;
 
+    /* ---------------- 透明状态栏 / 顶部延伸到状态栏下方 ---------------- */
+    @SuppressWarnings("deprecation")
+    private void setupEdgeToEdgeTop() {
+        try {
+            android.view.Window w = getWindow();
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            w.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+            View decor = w.getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            flags &= ~View.SYSTEM_UI_FLAG_FULLSCREEN;
+            // 仅顶部延伸到状态栏下方；底部导航栏仍由系统保留，不改变底部安全区
+            flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+            decor.setSystemUiVisibility(flags);
+        } catch (Throwable ignored) {
+        }
+        try {
+            safeAreaTopPx = statusBarHeightPx();
+            getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+                int top;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    top = insets.getInsets(android.view.WindowInsets.Type.statusBars()).top;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                }
+                if (top > 0 && top != safeAreaTopPx) {
+                    safeAreaTopPx = top;
+                    pushSafeAreaTop();
+                }
+                return insets;
+            });
+        } catch (Throwable ignored) {
+        }
+        // 初始默认浅色图标（深色内容/深色主题由页面 JS 通过 setStatusBarStyle 纠正）
+        applyStatusBarIconStyle(false);
+    }
+
+    private int statusBarHeightPx() {
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (resId > 0) {
+            try {
+                int v = getResources().getDimensionPixelSize(resId);
+                if (v > 0) return v;
+            } catch (Exception ignored) {
+            }
+        }
+        return dp(24);
+    }
+
+    private int safeAreaTopCss() {
+        int px = safeAreaTopPx > 0 ? safeAreaTopPx : statusBarHeightPx();
+        float density = getResources().getDisplayMetrics().density;
+        if (density <= 0) density = 3f;
+        return Math.max(0, Math.round(px / density));
+    }
+
+    /** 把状态栏高度（CSS px）写入页面 --safe-top：顶栏/页头据此下移内容，同时背景延伸到状态栏后方 */
+    private void pushSafeAreaTop() {
+        try {
+            WebView wv = webView;
+            if (wv == null) return;
+            int css = safeAreaTopCss();
+            String js = "(function(){try{document.documentElement.style.setProperty('--safe-top','" + css + "px');}catch(e){}})()";
+            wv.post(() -> {
+                try {
+                    WebView cur = webView;
+                    if (cur != null) cur.evaluateJavascript(js, null);
+                } catch (Exception ignored) {
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 状态栏图标深浅：darkIcons=true 深色图标（浅色主题），false 浅色图标（深色主题 / 全屏深色内容） */
+    @SuppressWarnings("deprecation")
+    private void applyStatusBarIconStyle(boolean darkIcons) {
+        try {
+            android.view.Window w = getWindow();
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsetsController c = w.getInsetsController();
+                if (c != null) {
+                    c.setSystemBarsAppearance(darkIcons ? android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0,
+                            android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+                }
+            } else {
+                View decor = w.getDecorView();
+                int flags = decor.getSystemUiVisibility();
+                flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+                if (darkIcons) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                decor.setSystemUiVisibility(flags);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         splashLaunchAt = android.os.SystemClock.uptimeMillis();
+        setupEdgeToEdgeTop();
 
         // 供 Chrome DevTools / chrome://inspect 调试 WebView 内容（仅 debug 构建开启，正式包关闭）
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
@@ -652,7 +752,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (localUiLoaded) {
-                    // 自绘 UI 页面不需要注入官方页面适配脚本
+                    // 自绘 UI 页面不需要注入官方页面适配脚本，只同步状态栏安全区高度
+                    pushSafeAreaTop();
                     return;
                 }
                 // 视频页走魔改脚本（视频置顶 + 标题/标签 + 评论/推荐切换），其余页面走桌面适配
@@ -944,6 +1045,16 @@ public class MainActivity extends Activity {
                     updateDownloadStatusToJs("failed", e.getMessage() == null ? "无法开始下载" : e.getMessage());
                 }
             });
+        }
+
+        @android.webkit.JavascriptInterface
+        public int getSafeAreaTop() {
+            return safeAreaTopCss();
+        }
+
+        @android.webkit.JavascriptInterface
+        public void setStatusBarStyle(final boolean darkIcons) {
+            runOnUiThread(() -> applyStatusBarIconStyle(darkIcons));
         }
 
         @android.webkit.JavascriptInterface

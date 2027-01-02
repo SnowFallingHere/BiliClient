@@ -416,6 +416,11 @@ function setFullscreen(on, fromAuto) {
   renderPlayerChrome();
   if (!enable && typeof setFloatCommentsOpen === 'function') setFloatCommentsOpen(false);
   if (typeof onPlayerFullscreenChange === 'function') onPlayerFullscreenChange(enable);
+  if (typeof syncNativeStatusBar === 'function') {
+    var darkCtx = enable || (typeof flowState !== 'undefined' && flowState && flowState.open)
+      || (typeof state !== 'undefined' && state.detailOpen && typeof commentDetailPinned !== 'undefined' && commentDetailPinned);
+    syncNativeStatusBar(!!darkCtx);
+  }
   showControls(!videoEl.paused);
 }
 function syncOrientationFullscreen() {

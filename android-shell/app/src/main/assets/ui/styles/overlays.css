@@ -1,4 +1,4 @@
-﻿  /* ---------------- 开屏图 / 储存空间设置 ---------------- */
+  /* ---------------- 开屏图 / 储存空间设置 ---------------- */
   .splash-overlay {
     position: fixed; inset: 0; z-index: 600;
     background: #000; display: flex; align-items: center; justify-content: center;
@@ -303,7 +303,7 @@
   }
   .image-viewer-top {
     position: absolute; z-index: 2;
-    top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px;
+    top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px))); right: 10px;
     display: flex; align-items: center; gap: 8px;
   }
   .image-viewer-btn {
@@ -330,7 +330,7 @@
   /* ---------------- 更新提示条 ---------------- */
   .update-banner {
     position: fixed; left: 12px; right: 12px;
-    top: calc(56px + env(safe-area-inset-top, 0px));
+    top: calc(56px + var(--safe-top, env(safe-area-inset-top, 0px)));
     z-index: 94; /* 高于主页面/底部导航，低于视频层(100)/消息(95)/直播(110)，避免盖在视频或全屏页上 */
     display: flex; align-items: center; gap: 6px;
     padding: 7px 8px 7px 12px;

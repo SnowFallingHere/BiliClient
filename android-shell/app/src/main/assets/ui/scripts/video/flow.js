@@ -721,6 +721,7 @@ function enterFlowMode(video) {
   };
   flowState.pendingResumeTime = Number(video.resumeTime) || 0;
   flowState.open = true;
+  if (typeof syncNativeStatusBar === 'function') syncNativeStatusBar(true);
   flowState.token += 1;
   flowState.playToken += 1;
   flowState.animToken += 1;
@@ -769,6 +770,10 @@ function closeFlowMode() {
   state.flowCommentCtx = null;
   if (flowOverlay) flowOverlay.classList.remove('flow-comments-open');
   flowState.open = false;
+  if (typeof syncNativeStatusBar === 'function') {
+    var darkCtx = (typeof player !== 'undefined' && player && player.fullscreen) || (typeof state !== 'undefined' && state.detailOpen);
+    syncNativeStatusBar(!!darkCtx);
+  }
   flowState.token += 1;
   flowState.playToken += 1;
   flowState.animToken += 1;

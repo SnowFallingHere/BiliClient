@@ -1189,6 +1189,11 @@ if (typeof videoEl !== 'undefined' && videoEl) {
 function closeCommentDetail(immediate) {
   if (!state.detailOpen) return false;
   state.detailOpen = false;
+  if (typeof syncNativeStatusBar === 'function') {
+    var darkCtx = (typeof flowState !== 'undefined' && flowState && flowState.open)
+      || (typeof player !== 'undefined' && player && player.fullscreen);
+    syncNativeStatusBar(!!darkCtx);
+  }
   if (detailBadgeObserver) detailBadgeObserver.disconnect();
   if (commentDetailBackdrop) commentDetailBackdrop.hidden = true;
   if (immediate) {
@@ -1225,6 +1230,8 @@ function openCommentDetail(rootRpid) {
   state.detailRootRpid = detailRootRpid;
   state.detailOpen = true;
   state.detailPageLoading = false;
+  // 评论详情页头会延伸进状态栏（主题浅色/白色背景），状态栏图标按主题明暗显示
+  if (typeof syncNativeStatusBar === 'function') syncNativeStatusBar(false);
   // 先铺实底垫层，再滑入详情：避免置顶透明视频层下透出首页推荐
   if (commentDetailBackdrop) commentDetailBackdrop.hidden = false;
   commentDetail.hidden = false;

@@ -57,6 +57,25 @@ function syncThemeSettingUI(name) {
     b.classList.toggle('active', b.getAttribute('data-val') === name);
   });
 }
+/* 透明状态栏（Android 原生注入 --safe-top）：把状态栏高度同步到 CSS 变量；
+   syncNativeStatusBar(darkSurface=true) 表示当前是全屏深色内容（流视频/全屏视频/看图/评论详情），强制浅色状态栏图标 */
+function syncNativeSafeArea() {
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.getSafeAreaTop === 'function') {
+      var top = Number(window.AndroidBridge.getSafeAreaTop()) || 0;
+      if (top > 0) document.documentElement.style.setProperty('--safe-top', top + 'px');
+    }
+  } catch (e) {}
+}
+function syncNativeStatusBar(darkSurface) {
+  var darkBase = document.documentElement.getAttribute('data-base') === 'dark';
+  var darkIcons = darkSurface ? false : !darkBase;
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setStatusBarStyle === 'function') {
+      window.AndroidBridge.setStatusBarStyle(darkIcons);
+    }
+  } catch (e) {}
+}
 function applyTheme(name, animate, noPersist) {
   if (THEMES.indexOf(name) < 0) name = 'light';
   if (animate) {
@@ -65,6 +84,8 @@ function applyTheme(name, animate, noPersist) {
   }
   document.documentElement.setAttribute('data-theme', name);
   document.documentElement.setAttribute('data-base', (name === 'dark' || name === 'deepblue') ? 'dark' : 'light');
+  syncNativeSafeArea();
+  syncNativeStatusBar(false);
   if (typeof applyMaterial === 'function') applyMaterial();
   if (typeof syncNativeSplash === 'function') { try { syncNativeSplash(); } catch (e) {} }
   settings.theme = name;

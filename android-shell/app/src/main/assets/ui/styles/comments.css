@@ -254,12 +254,15 @@
     display: flex !important; opacity: 1; visibility: visible; pointer-events: auto;
   }
   .detail-header {
-    flex-shrink: 0; height: 48px;
+    flex-shrink: 0;
+    height: calc(48px + var(--safe-top, env(safe-area-inset-top, 0px)));
     display: flex; align-items: center; gap: 8px;
-    padding: 0 12px;
+    padding: var(--safe-top, env(safe-area-inset-top, 0px)) 12px 0;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
   }
+  /* 置顶视频态：详情从视频下方开始，头部不再重复让出状态栏高度 */
+  .comment-detail.with-pinned-video .detail-header { height: 48px; padding-top: 0; }
   .detail-back {
     width: 32px; height: 32px; border-radius: 50%; border: none;
     background: var(--surface-2); color: var(--text);

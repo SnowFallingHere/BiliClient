@@ -1,7 +1,7 @@
-﻿  /* ---------------- 全局返回按钮（所有覆盖页面统一显示） ---------------- */
+  /* ---------------- 全局返回按钮（所有覆盖页面统一显示） ---------------- */
   .global-back-btn {
     position: fixed;
-    top: calc(10px + env(safe-area-inset-top, 0px));
+    top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px)));
     left: 10px;
     z-index: 600;
     width: 40px; height: 40px; padding: 0;
@@ -26,8 +26,10 @@
   /* ---------------- 顶栏 / 头像 / 下拉刷新 ---------------- */
   .topbar {
     position: sticky; top: 0; z-index: 20;
-    height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 0 14px;
+    /* 高度含状态栏安全区：顶栏背景延伸到透明状态栏后方，内容仍居中对齐在 48px 区域内 */
+    height: calc(48px + var(--safe-top, env(safe-area-inset-top, 0px)));
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: var(--safe-top, env(safe-area-inset-top, 0px)) 14px 0;
     background: var(--topbar-bg);
     border-bottom: 1px solid var(--topbar-border);
   }
@@ -75,7 +77,7 @@
   .avatar-img[hidden], .avatar-fallback[hidden] { display: none; }
 
   .pull-indicator {
-    position: fixed; top: 52px; left: 50%;
+    position: fixed; top: calc(52px + var(--safe-top, env(safe-area-inset-top, 0px))); left: 50%;
     transform: translate(-50%, -26px) scale(0.9);
     display: flex; align-items: center; gap: 6px;
     padding: 6px 14px; border-radius: 18px;

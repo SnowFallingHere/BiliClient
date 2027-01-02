@@ -1,4 +1,4 @@
-﻿  /* ---------------- 个人页：设置区 ---------------- */
+  /* ---------------- 个人页：设置区 ---------------- */
   .settings-card {
     background: var(--surface); border-radius: 16px;
     padding: 14px 16px 16px;
@@ -92,7 +92,7 @@
   .search-header {
     flex-shrink: 0;
     display: flex; align-items: center; gap: 8px;
-    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
+    padding: calc(8px + var(--safe-top, env(safe-area-inset-top, 0px))) 10px 8px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
   }
@@ -390,7 +390,7 @@
   .settings-page-header {
     flex-shrink: 0;
     display: flex; align-items: center; gap: 8px;
-    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
+    padding: calc(8px + var(--safe-top, env(safe-area-inset-top, 0px))) 10px 8px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
   }
@@ -462,7 +462,7 @@
   .msg-page-header {
     flex-shrink: 0;
     display: flex; align-items: center; gap: 8px;
-    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
+    padding: calc(8px + var(--safe-top, env(safe-area-inset-top, 0px))) 10px 8px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
   }

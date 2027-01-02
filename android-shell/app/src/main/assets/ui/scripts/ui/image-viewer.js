@@ -183,6 +183,7 @@
     setDownloadBusy(false);
     viewer.hidden = false;
     document.body.classList.add('image-viewer-open');
+    if (typeof syncNativeStatusBar === 'function') syncNativeStatusBar(true);
     void viewer.offsetWidth;
     viewer.classList.add('show');
     if (hint) {
@@ -197,6 +198,12 @@
     viewer.classList.remove('show');
     viewer.hidden = true;
     document.body.classList.remove('image-viewer-open');
+    if (typeof syncNativeStatusBar === 'function') {
+      var darkCtx = (typeof flowState !== 'undefined' && flowState && flowState.open)
+        || (typeof player !== 'undefined' && player && player.fullscreen)
+        || (typeof state !== 'undefined' && state.detailOpen && typeof flowState !== 'undefined' && flowState && flowState.open);
+      syncNativeStatusBar(!!darkCtx);
+    }
     clearTimeout(st.hideTimer);
     clearTimeout(st.dlTimer);
     clearTimeout(st.closeTimer);

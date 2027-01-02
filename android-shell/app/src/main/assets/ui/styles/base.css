@@ -1,6 +1,8 @@
 ﻿  /* ================= 主题变量（后续新主题只需再加一个 [data-theme="xxx"] 块） ================= */
   :root {
     color-scheme: light;
+    /* 顶部安全区（状态栏高度）：Android 原生把透明状态栏高度写入内联样式，此处为无原生环境兜底 */
+    --safe-top: env(safe-area-inset-top, 0px);
     --bg: #f6f7f8;
     --surface: #ffffff;
     --surface-2: #f1f2f3;
