@@ -187,7 +187,7 @@ function startUpdateDownload() {
   updateRenderUI();
   try {
     if (appUpdateState.source === 'github') {
-      window.AndroidBridge.downloadAndInstallUpdate(appUpdateState.apkUrl, appUpdateState.apkName);
+      window.AndroidBridge.downloadAndInstallUpdate(appUpdateState.apkUrl, appUpdateState.apkName, LANZOU_FOLDER_URL, LANZOU_FOLDER_PWD);
     } else {
       window.AndroidBridge.downloadAndInstallLanzouUpdate(appUpdateState.apkUrl);
     }

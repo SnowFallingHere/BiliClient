@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void startUpdateApkDownload(final String url, final String fileName) {
+    private void startUpdateApkDownload(final String url, final String fileName, final String fallbackFolderUrl, final String fallbackPwd) {
         if (updateDownloading) {
             updateDownloadStatusToJs("downloading", "");
             try { Toast.makeText(MainActivity.this, "更新包正在下载中", Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
@@ -179,7 +179,7 @@ public class MainActivity extends Activity {
         updateDownloading = true;
         updateDownloadStatusToJs("downloading", "");
         try { Toast.makeText(MainActivity.this, "已开始下载更新包，完成后自动调起安装", Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
-        new Thread(() -> downloadUpdateApkFromDirect(url)).start();
+        new Thread(() -> downloadUpdateApkFromDirect(url, fallbackFolderUrl, fallbackPwd)).start();
     }
 
     private void startLanzouUpdateDownload(final String filePageUrl) {
@@ -196,7 +196,7 @@ public class MainActivity extends Activity {
                 String direct = LanzouUpdater.resolveDirectUrl(filePageUrl);
                 if (direct == null || direct.isEmpty()) throw new IOException("未解析到下载地址");
                 Log.i("BiliUpdate", "lanzou direct: " + direct.substring(0, Math.min(90, direct.length())));
-                downloadUpdateApkFromDirect(direct);
+                downloadUpdateApkFromDirect(direct, null, null);
             } catch (Exception e) {
                 updateDownloading = false;
                 final String reason = e.getMessage() == null ? "蓝奏云解析失败" : e.getMessage();
@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void downloadUpdateApkFromDirect(final String url) {
+    private void downloadUpdateApkFromDirect(final String url, final String fallbackFolderUrl, final String fallbackPwd) {
         okhttp3.Response lastResp = null;
         File tmp = null;
         try {
@@ -220,9 +220,10 @@ public class MainActivity extends Activity {
             File dir = target.getParentFile();
             if (dir != null && !dir.exists()) dir.mkdirs();
             tmp = new File(dir, target.getName() + ".part");
+            // 主源（GitHub）在国内可能连不上/很慢：超时别拖太久，尽快切换到蓝奏云备用源
             okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                    .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
                     .followRedirects(true)
                     .followSslRedirects(true)
                     .build();
@@ -314,11 +315,32 @@ public class MainActivity extends Activity {
             updateDownloadStatusToJs("done", "");
             mainHandler.post(() -> launchApkInstaller(UpdateApkProvider.getContentUri(MainActivity.this)));
         } catch (Exception e) {
-            updateDownloading = false;
+            final String reason = e.getMessage() == null ? "网络错误" : e.getMessage();
             if (tmp != null) {
                 try { tmp.delete(); } catch (Exception ignored) {}
             }
-            final String reason = e.getMessage() == null ? "网络错误" : e.getMessage();
+            // 主源下载失败（超时/被断开/内容异常）：自动切蓝奏云备用源再试一次
+            if (fallbackFolderUrl != null && fallbackFolderUrl.startsWith("https://")) {
+                Log.i("BiliUpdate", "primary download failed (" + reason + "), trying lanzou fallback");
+                try {
+                    updateDownloadStatusToJs("downloading", "");
+                    mainHandler.post(() -> {
+                        try { Toast.makeText(MainActivity.this, "主下载源失败，正在切换蓝奏云备用源…", Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
+                    });
+                    JSONObject info = new JSONObject(LanzouUpdater.latestApkJson(fallbackFolderUrl, fallbackPwd));
+                    String pageUrl = info.optString("filePageUrl", "");
+                    String direct = pageUrl.isEmpty() ? "" : LanzouUpdater.resolveDirectUrl(pageUrl);
+                    if (direct != null && !direct.isEmpty()) {
+                        Log.i("BiliUpdate", "lanzou fallback direct obtained");
+                        downloadUpdateApkFromDirect(direct, null, null);
+                        return;
+                    }
+                    Log.w("BiliUpdate", "lanzou fallback unavailable: " + info.optString("error", "no direct"));
+                } catch (Exception fe) {
+                    Log.w("BiliUpdate", "lanzou fallback error: " + fe);
+                }
+            }
+            updateDownloading = false;
             updateDownloadStatusToJs("failed", reason);
             mainHandler.post(() -> {
                 try { Toast.makeText(MainActivity.this, "更新包下载失败：" + reason, Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
@@ -851,7 +873,7 @@ public class MainActivity extends Activity {
         }
 
         @android.webkit.JavascriptInterface
-        public void downloadAndInstallUpdate(final String url, final String fileName) {
+        public void downloadAndInstallUpdate(final String url, final String fileName, final String fallbackFolderUrl, final String fallbackPwd) {
             runOnUiThread(() -> {
                 try {
                     if (url == null || !url.startsWith("https://")) {
@@ -859,7 +881,7 @@ public class MainActivity extends Activity {
                         Toast.makeText(MainActivity.this, "更新地址无效", Toast.LENGTH_LONG).show();
                         return;
                     }
-                    startUpdateApkDownload(url, fileName);
+                    startUpdateApkDownload(url, fileName, fallbackFolderUrl, fallbackPwd);
                 } catch (Exception e) {
                     updateDownloadStatusToJs("failed", e.getMessage() == null ? "无法开始下载" : e.getMessage());
                     try {
