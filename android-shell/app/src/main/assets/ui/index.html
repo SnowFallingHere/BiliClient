@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>BiliClient</title>
+<title>Thi-BiliBili</title>
   <link rel="stylesheet" href="https://bili.local/styles/base.css">
   <link rel="stylesheet" href="https://bili.local/styles/layout.css">
   <link rel="stylesheet" href="https://bili.local/styles/profile.css">
@@ -58,7 +58,12 @@
   </section>
 
   <section id="liveView" class="view" hidden>
+    <div class="live-head">
+      <div class="live-tabs" id="liveTabs" role="tablist"></div>
+      <button type="button" class="live-rank-toggle" id="liveRankToggle">排行榜</button>
+    </div>
     <div id="liveGrid" class="live-grid"></div>
+    <div id="liveRankList" class="live-rank-list" hidden></div>
     <div id="liveSentinel" class="sentinel" style="display:none"></div>
   </section>
 
@@ -280,7 +285,11 @@
   </div>
   <button type="button" class="flow-close" id="flowClose" aria-label="关闭流视频">×</button>
   <div class="flow-seek-hud" id="flowSeekHud" hidden></div>
-  <div class="flow-hint" id="flowHint">上滑切换 · 点击暂停 · 横滑快进/快退</div>
+  <div class="flow-progress" id="flowProgress" hidden>
+    <div class="flow-progress-track"><i id="flowProgressFill"></i></div>
+    <div class="flow-progress-meta"><span id="flowProgressTime">00:00 / 00:00</span><span class="flow-progress-speed">2× 快进中</span></div>
+  </div>
+  <div class="flow-hint" id="flowHint">上滑切换 · 点击暂停 · 横滑快进/快退 · 长按下半屏加速</div>
   <div id="flowCommentMask" class="flow-comment-mask" hidden>
     <div class="flow-comment-sheet">
       <div class="flow-comment-head">

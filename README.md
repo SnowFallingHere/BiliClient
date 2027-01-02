@@ -8,7 +8,7 @@
 
 从蓝奏云固定分享页下载最新 `BiliClient-x.y.z-release.apk`：[https://wwauf.lanzouw.com/b0o0surbg](https://wwauf.lanzouw.com/b0o0surbg)（访问密码：`7aev`）。安装时需允许「未知来源应用」；部分系统如弹出 Play Protect 或纯净模式提示，选择继续安装即可。
 
-当前版本：**v1.0.2**（正式签名，Release 构建，安装包不内置任何插件）
+当前版本：**v1.0.3**（正式签名，Release 构建，安装包不内置任何插件）
 
 ## 截图
 

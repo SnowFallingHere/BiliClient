@@ -144,6 +144,29 @@ lrVideo.addEventListener('canplay', function () {
 lrVideo.addEventListener('waiting', function () { if (lrVideo.currentSrc && state.liveRoomOpen) setLrMask('缓冲中…', true); });
 lrVideo.addEventListener('error', function () { lrVideo.classList.remove('vp-video-ready'); if (state.liveRoomOpen && lrVideo.getAttribute('src')) setLrMask('直播流加载失败', false); });
 
+/* ============ 直播首页：分区筛选 + 直播排行 ============ */
+var liveTabsEl = document.getElementById('liveTabs');
+var liveRankToggle = document.getElementById('liveRankToggle');
+var liveRankList = document.getElementById('liveRankList');
+var LIVE_AREAS = ['网游', '手游', '单机游戏', '娱乐', '电台', '虚拟主播', '聊天室', '生活', '知识', '赛事', '互动玩法', '购物'];
+var LIVE_RANK_TABS = [
+  { key: 'online', label: '人气榜' },
+  { key: 'gold', label: '贡献榜' },
+  { key: 'guard', label: '大航海榜' }
+];
+var LIVE_RANK_TTL = 90 * 1000;
+var LIVE_RANK_CONCURRENCY = 2;
+var LIVE_RANK_CANDIDATES = 16;
+var liveRankCache = {};
+var liveRankQueue = [];
+var liveRankActive = 0;
+
+function liveAreaLabel(name) { return name === 'all' ? '全部' : name; }
+function liveAreaPath(r) {
+  if (r.areaParent && r.area && r.areaParent !== r.area) return r.areaParent + ' · ' + r.area;
+  return r.area || r.areaParent || '';
+}
+
 async function loadLiveHome(force) {
   if (state.liveLoading) return;
   if (state.liveLoaded && !force) return;
@@ -166,25 +189,80 @@ async function loadLiveHome(force) {
           face: httpsUrl(r.face || ''),
           uid: String(r.uid || ''),
           cover: httpsUrl(r.cover || r.keyframe || r.user_cover || ''),
-          online: r.online || 0,
-          area: r.area_v2_name || r.area_v2_parent_name || ''
+          online: Number(r.online) || 0,
+          watched: Number(r.watched_show && r.watched_show.num) || 0,
+          area: r.area_v2_name || '',
+          areaParent: r.area_v2_parent_name || ''
         });
       });
     });
-    state.liveRooms = rooms.slice(0, 60);
+    state.liveRooms = rooms.slice(0, 100);
     state.liveLoaded = true;
     state.liveLoading = false;
-    renderLiveRooms();
+    if (force) {
+      liveRankCache = {};
+      liveRankQueue.length = 0;
+      state.liveRankToken = (state.liveRankToken || 0) + 1;
+    }
     liveSentinel.style.display = 'none';
+    renderLiveTabs();
+    renderLiveContent();
   } catch (e) {
     state.liveLoading = false;
+    liveSentinel.style.display = '';
     liveSentinel.innerHTML = '<span>直播加载失败：' + esc(e.message || '') + '，点击重试</span>';
     liveSentinel.onclick = function () { liveSentinel.onclick = null; loadLiveHome(true); };
   }
 }
+
+function renderLiveTabs() {
+  if (!liveTabsEl) return;
+  var html = '';
+  if (state.liveMode === 'rank') {
+    LIVE_RANK_TABS.forEach(function (t) {
+      html += '<button type="button" class="live-tab live-rank-tab' + (state.liveRankType === t.key ? ' active' : '') + '" role="tab" data-rank="' + t.key + '">' + esc(t.label) + '</button>';
+    });
+  } else {
+    html += '<button type="button" class="live-tab' + (state.liveArea === 'all' ? ' active' : '') + '" role="tab" data-area="all">全部</button>';
+    LIVE_AREAS.forEach(function (a) {
+      html += '<button type="button" class="live-tab' + (state.liveArea === a ? ' active' : '') + '" role="tab" data-area="' + esc(a) + '">' + esc(a) + '</button>';
+    });
+  }
+  liveTabsEl.innerHTML = html;
+  if (liveRankToggle) {
+    var onRank = state.liveMode === 'rank';
+    liveRankToggle.textContent = onRank ? '返回直播' : '排行榜';
+    liveRankToggle.classList.toggle('on', onRank);
+  }
+  var act = liveTabsEl.querySelector('.live-tab.active');
+  if (act) {
+    var target = act.offsetLeft - (liveTabsEl.clientWidth - act.offsetWidth) / 2;
+    liveTabsEl.scrollLeft = Math.max(0, target);
+  }
+}
+
+function renderLiveContent() {
+  var rank = state.liveMode === 'rank';
+  if (liveGrid) liveGrid.hidden = rank;
+  if (liveRankList) liveRankList.hidden = !rank;
+  if (rank) renderLiveRank(); else renderLiveRooms();
+}
+
+function liveFilteredRooms() {
+  var area = state.liveArea;
+  if (!area || area === 'all') return state.liveRooms;
+  return state.liveRooms.filter(function (r) { return r.areaParent === area; });
+}
+
 function renderLiveRooms() {
+  if (!liveGrid) return;
+  var rooms = liveFilteredRooms();
+  if (!rooms.length) {
+    liveGrid.innerHTML = '<div class="live-empty">推荐流里暂时没有「' + esc(liveAreaLabel(state.liveArea)) + '」分区的直播间，下拉刷新或看看其他分区</div>';
+    return;
+  }
   var frag = document.createDocumentFragment();
-  state.liveRooms.forEach(function (r, idx) {
+  rooms.forEach(function (r, idx) {
     var el = document.createElement('article');
     el.className = 'card live-card';
     if (idx < 12) {
@@ -203,7 +281,7 @@ function renderLiveRooms() {
       '<div class="card-body">' +
         '<div class="card-title">' + esc(r.title) + '</div>' +
         '<div class="card-meta">' +
-          '<span class="card-stats"><span>' + esc(r.area) + '</span></span>' +
+          '<span class="card-stats"><span>' + esc(liveAreaPath(r)) + '</span></span>' +
         '</div>' +
       '</div>';
     el.addEventListener('click', function (e) {
@@ -223,6 +301,184 @@ function renderLiveRooms() {
   });
   liveGrid.innerHTML = '';
   liveGrid.appendChild(frag);
+}
+
+/* ---------- 直播排行：人气榜 / 贡献榜（高能榜）/ 大航海榜 ---------- */
+function liveRankCandidates() {
+  return state.liveRooms.slice().sort(function (a, b) { return (b.online || 0) - (a.online || 0); }).slice(0, LIVE_RANK_CANDIDATES);
+}
+function liveRankSlot(room, type) {
+  var c = liveRankCache[room.roomid];
+  return (c && c[type]) || null;
+}
+function liveRankSlotFresh(room, type) {
+  var slot = liveRankSlot(room, type);
+  return !!(slot && Date.now() - slot.ts < LIVE_RANK_TTL);
+}
+function pumpLiveRankQueue() {
+  while (liveRankActive < LIVE_RANK_CONCURRENCY && liveRankQueue.length) {
+    (function (job) {
+      liveRankActive++;
+      Promise.resolve().then(job.run).catch(function () {}).then(function () {
+        liveRankActive--;
+        if (job.done) job.done();
+        pumpLiveRankQueue();
+      });
+    })(liveRankQueue.shift());
+  }
+}
+async function fetchLiveRankField(room, type) {
+  var c = liveRankCache[room.roomid] || (liveRankCache[room.roomid] = {});
+  var data;
+  try {
+    if (type === 'gold') {
+      var json = await fetchJson('https://api.live.bilibili.com/xlive/general-interface/v1/rank/getOnlineGoldRank', {
+        roomId: room.roomid, ruid: room.uid || room.roomid, page: 1, pageSize: 20
+      }, false, { timeoutMs: 8000 });
+      var d = json.data || {};
+      var items = d.OnlineRankItem || [];
+      var sum = 0, top = 0;
+      items.forEach(function (it, i) {
+        var s = Number(it && it.score) || 0;
+        sum += s;
+        if (i === 0) top = s;
+      });
+      data = { ok: true, sum: sum, top: top, onlineNum: Number(d.onlineNum) || 0 };
+    } else {
+      var json2 = await fetchJson('https://api.live.bilibili.com/xlive/app-room/v2/guardTab/topList', {
+        roomid: room.roomid, ruid: room.uid || room.roomid, page: 1
+      }, false, { timeoutMs: 8000 });
+      var d2 = json2.data || {};
+      data = { ok: true, num: Number(d2.info && d2.info.num) || 0 };
+    }
+  } catch (e) {
+    data = { ok: false, sum: 0, top: 0, onlineNum: 0, num: 0 };
+  }
+  c[type] = { ts: Date.now(), data: data };
+  return data;
+}
+function liveRankRowHtml(r, idx, type, data) {
+  var rank = idx + 1;
+  var metric = '', sub = '', detail = '';
+  if (type === 'online') {
+    metric = formatCount(r.online || 0);
+    sub = '人气';
+    detail = r.watched ? '看过 ' + formatCount(r.watched) : '';
+  } else if (type === 'gold') {
+    metric = formatCount((data && data.sum) || 0);
+    sub = '贡献值';
+    detail = data && data.onlineNum ? '在线 ' + formatCount(data.onlineNum) : '';
+  } else {
+    metric = formatCount((data && data.num) || 0);
+    sub = '大航海';
+  }
+  var line2 = [liveAreaPath(r), detail].filter(Boolean).join(' · ');
+  return '<article class="live-rank-row" data-roomid="' + esc(r.roomid) + '">' +
+    '<span class="live-rank-no' + (rank <= 3 ? ' top' + rank : '') + '">' + rank + '</span>' +
+    '<img class="live-rank-ava" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(r.face) + '" alt="">' +
+    '<div class="live-rank-main">' +
+      '<div class="live-rank-name">' + esc(r.uname) + '</div>' +
+      '<div class="live-rank-sub">' + esc(line2) + '</div>' +
+      '<div class="live-rank-title">' + esc(r.title) + '</div>' +
+    '</div>' +
+    '<div class="live-rank-metric"><b>' + esc(metric) + '</b><span>' + esc(sub) + '</span></div>' +
+  '</article>';
+}
+function bindLiveRankClicks() {
+  if (!liveRankList) return;
+  Array.prototype.forEach.call(liveRankList.querySelectorAll('.live-rank-row'), function (el) {
+    el.addEventListener('click', function () {
+      var rid = Number(el.getAttribute('data-roomid')) || 0;
+      var room = state.liveRooms.filter(function (r) { return r.roomid === rid; })[0];
+      if (room) openLiveRoom(room);
+    });
+  });
+}
+function paintLiveRank(type) {
+  if (!liveRankList || state.liveMode !== 'rank' || state.liveRankType !== type) return;
+  var rows = [];
+  liveRankCandidates().forEach(function (r) {
+    var slot = liveRankSlot(r, type);
+    if (!slot || !slot.data || !slot.data.ok) return;
+    rows.push({ room: r, data: slot.data });
+  });
+  if (!rows.length) {
+    liveRankList.innerHTML = '<div class="live-empty">榜单数据获取失败，请稍后重试</div>';
+    return;
+  }
+  if (type === 'gold') {
+    rows.sort(function (a, b) { return ((b.data.sum || 0) - (a.data.sum || 0)) || ((b.data.onlineNum || 0) - (a.data.onlineNum || 0)); });
+  } else {
+    rows.sort(function (a, b) { return ((b.data.num || 0) - (a.data.num || 0)) || ((b.room.online || 0) - (a.room.online || 0)); });
+  }
+  liveRankList.innerHTML = rows.slice(0, 20).map(function (row, i) { return liveRankRowHtml(row.room, i, type, row.data); }).join('');
+  bindLiveRankClicks();
+}
+function renderLiveRank() {
+  if (!liveRankList) return;
+  var type = state.liveRankType || 'online';
+  if (!state.liveRooms.length) {
+    liveRankList.innerHTML = '<div class="live-empty">暂无直播间数据，下拉刷新重试</div>';
+    return;
+  }
+  if (type === 'online') {
+    var list = state.liveRooms.slice().sort(function (a, b) { return (b.online || 0) - (a.online || 0); }).slice(0, 20);
+    liveRankList.innerHTML = list.map(function (r, i) { return liveRankRowHtml(r, i, 'online'); }).join('');
+    bindLiveRankClicks();
+    return;
+  }
+  var token = state.liveRankToken = (state.liveRankToken || 0) + 1;
+  var cands = liveRankCandidates();
+  var need = cands.filter(function (r) { return !liveRankSlotFresh(r, type); });
+  if (!need.length) { paintLiveRank(type); return; }
+  var label = type === 'gold' ? '贡献榜' : '大航海榜';
+  liveRankList.innerHTML = '<div class="live-empty">' + label + '数据加载中…（0/' + need.length + '）</div>';
+  var doneCount = 0;
+  need.forEach(function (r) {
+    liveRankQueue.push({
+      run: function () {
+        return liveRankSlotFresh(r, type) ? Promise.resolve() : fetchLiveRankField(r, type);
+      },
+      done: function () {
+        doneCount++;
+        if (token !== state.liveRankToken || state.liveMode !== 'rank' || state.liveRankType !== type) return;
+        if (doneCount < need.length) {
+          var el = liveRankList.querySelector('.live-empty');
+          if (el) el.textContent = label + '数据加载中…（' + doneCount + '/' + need.length + '）';
+        } else {
+          paintLiveRank(type);
+        }
+      }
+    });
+  });
+  pumpLiveRankQueue();
+}
+
+if (liveTabsEl) {
+  liveTabsEl.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('.live-tab') : null;
+    if (!btn) return;
+    if (state.liveMode === 'rank') {
+      var rk = btn.getAttribute('data-rank');
+      if (!rk || rk === state.liveRankType) return;
+      state.liveRankType = rk;
+      renderLiveTabs();
+      renderLiveRank();
+    } else {
+      var ar = btn.getAttribute('data-area');
+      if (!ar || ar === state.liveArea) return;
+      state.liveArea = ar;
+      renderLiveTabs();
+      renderLiveRooms();
+    }
+  });
+}
+if (liveRankToggle) {
+  liveRankToggle.addEventListener('click', function () {
+    state.liveMode = state.liveMode === 'rank' ? 'rooms' : 'rank';
+    renderLiveTabs();
+    renderLiveContent();
+  });
 }
 
 function openLiveRoom(room) {

@@ -208,36 +208,93 @@ public class MainActivity extends Activity {
     }
 
     private void downloadUpdateApkFromDirect(final String url) {
-        HttpURLConnection conn = null;
+        okhttp3.Response lastResp = null;
         File tmp = null;
         try {
-            String fixed = url.trim();
-            URL u = new URL(fixed);
-            conn = (HttpURLConnection) u.openConnection();
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(30000);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", DESKTOP_UA);
-            conn.setRequestProperty("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*");
-            conn.connect();
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+            String currentUrl = url == null ? "" : url.trim();
+            if (!currentUrl.startsWith("http://") && !currentUrl.startsWith("https://")) {
+                throw new IOException("下载地址无效");
+            }
             File target = UpdateApkProvider.getUpdateFile(MainActivity.this);
             File dir = target.getParentFile();
             if (dir != null && !dir.exists()) dir.mkdirs();
             tmp = new File(dir, target.getName() + ".part");
-            try (InputStream is = conn.getInputStream(); FileOutputStream os = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[16384];
-                int n;
+            okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder()
+                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .build();
+            boolean gotApk = false;
+            for (int attempt = 0; attempt < 2 && !gotApk; attempt++) {
+                okhttp3.Request req = new okhttp3.Request.Builder().url(currentUrl)
+                        .header("User-Agent", DESKTOP_UA)
+                        .header("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*")
+                        .header("Referer", "https://wwauf.lanzouw.com/")
+                        .build();
+                okhttp3.Response resp = client.newCall(req).execute();
+                lastResp = resp;
+                if (!resp.isSuccessful()) throw new IOException("HTTP " + resp.code());
+                okhttp3.ResponseBody body = resp.body();
+                if (body == null) throw new IOException("下载内容为空");
+                byte[] head = new byte[4];
+                int headLen = 0;
                 long total = 0;
-                while ((n = is.read(buf)) > 0) {
-                    os.write(buf, 0, n);
-                    total += n;
-                    if (total > 80L * 1024 * 1024) throw new IOException("安装包过大");
+                try (InputStream is = body.byteStream(); FileOutputStream os = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = is.read(buf)) > 0) {
+                        if (headLen < 4) {
+                            int take = Math.min(4 - headLen, n);
+                            System.arraycopy(buf, 0, head, headLen, take);
+                            headLen += take;
+                        }
+                        os.write(buf, 0, n);
+                        total += n;
+                        if (total > 80L * 1024 * 1024) throw new IOException("安装包过大");
+                    }
+                    os.flush();
+                } finally {
+                    try { body.close(); } catch (Exception ignored) {}
                 }
-                os.flush();
+                if (total <= 0) throw new IOException("下载内容为空");
+                if (headLen >= 2 && head[0] == 0x50 && head[1] == 0x4B) {
+                    gotApk = true;
+                    break;
+                }
+                if (headLen >= 1 && head[0] == '<') {
+                    // 蓝奏云“验证并下载”二次校验页：解析页面脚本并完成校验，换最终直链后再下一次
+                    String html = readTextFile(tmp);
+                    String host = new java.net.URL(currentUrl).getHost();
+                    StringBuilder ck = new StringBuilder();
+                    for (String raw : resp.headers("Set-Cookie")) {
+                        if (raw == null || raw.isEmpty()) continue;
+                        String pair = raw.split(";", 2)[0].trim();
+                        int eq = pair.indexOf('=');
+                        if (eq <= 0) continue;
+                        String domain = "";
+                        java.util.regex.Matcher dm = java.util.regex.Pattern
+                                .compile("(?i);\\s*domain=([^;]+)").matcher(raw);
+                        if (dm.find()) domain = dm.group(1).trim();
+                        if (domain.startsWith(".")) domain = domain.substring(1);
+                        if (!domain.isEmpty() && host != null && !host.equalsIgnoreCase(domain)
+                                && !host.toLowerCase().endsWith("." + domain.toLowerCase())) {
+                            continue;
+                        }
+                        if (ck.length() > 0) ck.append("; ");
+                        ck.append(pair);
+                    }
+                    String verified = LanzouUpdater.resolveVerifiedUrl(currentUrl, html, ck.toString());
+                    if (verified == null || verified.isEmpty()) {
+                        throw new IOException("蓝奏云验证未通过，请稍后重试");
+                    }
+                    currentUrl = verified;
+                    tmp.delete();
+                    continue;
+                }
+                throw new IOException("下载内容不是有效安装包，请重试");
             }
-            if (tmp.length() <= 0) throw new IOException("下载内容为空");
+            if (!gotApk) throw new IOException("下载内容不是有效安装包，请重试");
             if (target.exists()) target.delete();
             if (!tmp.renameTo(target)) {
                 try (InputStream in = new java.io.FileInputStream(tmp); FileOutputStream out = new FileOutputStream(target)) {
@@ -262,9 +319,19 @@ public class MainActivity extends Activity {
                 try { Toast.makeText(MainActivity.this, "更新包下载失败：" + reason, Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
             });
         } finally {
-            if (conn != null) {
-                try { conn.disconnect(); } catch (Exception ignored) {}
-            }
+            try { if (lastResp != null) lastResp.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static String readTextFile(File f) {
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            return "";
         }
     }
 
@@ -1374,7 +1441,7 @@ public class MainActivity extends Activity {
         card.setBackground(cardBg);
 
         TextView title = new TextView(this);
-        title.setText("登录 BiliClient");
+        title.setText("登录 Thi-BiliBili");
         title.setTextSize(19);
         title.setTextColor(0xFFFFFFFF);
         title.setTypeface(null, Typeface.BOLD);

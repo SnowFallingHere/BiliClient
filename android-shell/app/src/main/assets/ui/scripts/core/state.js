@@ -35,6 +35,10 @@ var state = {
   liveRoomOpen: false,
   liveToken: 0,
   currentRoom: null,
+  liveArea: 'all',
+  liveMode: 'rooms',
+  liveRankType: 'online',
+  liveRankToken: 0,
   // 用户
   userInfo: null
 };

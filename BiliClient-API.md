@@ -32,6 +32,9 @@
 | 直播 | GET | `api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo` | 否 | [index.html](android-shell/app/src/main/assets/ui/index.html#L2671-L2731) |
 | 直播弹幕 | GET | `api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo` | WBI | [index.html](android-shell/app/src/main/assets/ui/index.html#L2843-L2880) |
 | 直播弹幕 | WS | `wss://{host}:{wss_port}/sub` | token/csrf | [index.html](android-shell/app/src/main/assets/ui/index.html#L2749-L2900) |
+| 直播分区 | GET | `api.live.bilibili.com/room/v1/Area/getList?need_web=1` | 否 | [live.js](android-shell/app/src/main/assets/ui/scripts/live/live.js) 分区树（一级分区名内置为 `LIVE_AREAS`） |
+| 直播排行 | GET | `api.live.bilibili.com/xlive/general-interface/v1/rank/getOnlineGoldRank` | 否 | [live.js](android-shell/app/src/main/assets/ui/scripts/live/live.js) 贡献榜（高能榜） |
+| 直播排行 | GET | `api.live.bilibili.com/xlive/app-room/v2/guardTab/topList` | 否 | [live.js](android-shell/app/src/main/assets/ui/scripts/live/live.js) 大航海榜 |
 
 ---
 
@@ -717,6 +720,26 @@ MIXIN_TAB = [46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,
 - 前置校验：`bili_jct` 与 `DedeUserID` 都存在（否则「请先登录后再发送弹幕」），WebSocket `readyState === 1`（否则「弹幕尚未连接」）。
 - 状态：**协议已实现；开发助手未替用户在其账号上实测公开发送**。
 
+### 6.6 直播分区列表
+
+- **GET** `https://api.live.bilibili.com/room/v1/Area/getList?need_web=1`
+- Auth：无需 Cookie；`code === 0`，`data` 为一级分区数组，每项 `{ id, name, list: [{ id, parent_id, name, parent_name, pic, area_type }] }`。
+- 实测（2027-01）：共 **12 个一级分区 / 463 个二级分区**：网游(2, 117)、手游(3, 206)、单机游戏(6, 91)、娱乐(1, 5)、电台(5, 3)、虚拟主播(9, 7)、聊天室(14, 3)、生活(10, 11)、知识(11, 8)、赛事(13, 2)、互动玩法(15, 5)、购物(16, 5)。另有 `xlive/web-interface/v1/index/getWebAreaList?source_id=2` 返回同一分区树。
+- 客户端处理：`live.js` 内置 12 个一级分区名 `LIVE_AREAS`（与首页流 `area_v2_parent_name` 一致），顶部 chips 为「全部 + 12 个一级分区」，点击按 `room.areaParent` 过滤当前推荐流候选；`index/getList` 的 `room_list` 每个房间带 `area_v2_name` / `area_v2_parent_name` / `watched_show.num` / `online`。
+- 已知限制：按分区拉取**全量**直播间的 `xlive/web-interface/v1/second/getListByArea?sort=online|livetime`（以及 `second/getList`、`getInfoByRoom`）在 PC 裸请求下返回 `-352` 风控（带 buvid Cookie / WBI 签名仍 -352），因此分区筛选目前基于首页推荐流候选（约 100 间），推荐流里没有的分区会显示空态提示。
+
+### 6.7 直播排行数据（贡献榜 / 大航海榜）
+
+- **贡献榜（高能榜）**：**GET** `https://api.live.bilibili.com/xlive/general-interface/v1/rank/getOnlineGoldRank`
+  - 参数：`roomId`（房间号）、`ruid`（主播 uid，缺省可用 roomId 兜底）、`page=1`、`pageSize=20`（最大 50）。
+  - 实测不传 `ruid` 返回 `-400`；不传 `pageSize`/`page` 以外参数正常返回 `code: 0`。
+  - 响应 `data`：`onlineNum`（实时在线观众数，如 37962，`onlineNumText` 可能显示「3万+」）、`OnlineRankItem[]`（`uid/name/face/score/guard_level/wealth_level`）、`value_text`（「贡献值」）、`tips_text`（「投喂、点赞、发弹幕均可上榜」）。
+  - 口径说明：`score` 为**贡献值**（礼物投喂 + 点赞 + 弹幕互动综合），只返回前 N 名（客户端取 Top20 求和作为榜单排序指标、列表展示「贡献值」与在线人数）。
+- **大航海榜**：**GET** `https://api.live.bilibili.com/xlive/app-room/v2/guardTab/topList`
+  - 参数：`roomid`、`ruid`、`page=1`。
+  - 响应 `data.info.num` 为大航海人数（总督/提督/舰长总数）；`data.top3` / `data.list[]` 为 `uid/username/face/guard_level/rank` 等。
+- 客户端处理（`live.js`）：榜单候选池取当前首页流按 `online` 降序 Top 16；贡献榜 / 大航海榜按需懒加载（每房 1 请求，并发 2，单个超时 8s，内存缓存 90s，下拉刷新清空缓存）；人气榜直接用 `online` 排序无需额外请求；列表展示排名、主播头像/昵称、分区、看过人数或在线人数、标题与指标值，点击行进入直播间。
+
 ---
 
 ## 7. 错误处理与已知限制
@@ -736,7 +759,8 @@ MIXIN_TAB = [46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,
 
 v0.1 列出的搜索、历史记录、稍后再看、收藏夹、关注列表、点赞/投币/收藏写操作均已实现（见 §8）。尚未接入（按需再补）：
 
-- 直播分区筛选 / 直播历史
+- 直播历史
+- 完整分区直播列表（依赖被 -352 风控的 `second/getListByArea`，当前分区筛选只基于推荐流候选）
 - 番剧、课程等非视频稿件类型
 
 ### 7.3 风险与注意事项

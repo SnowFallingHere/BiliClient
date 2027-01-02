@@ -39,6 +39,89 @@ public class LanzouUpdater {
         }
     }
 
+    /**
+     * GET 页面文本并收集响应 Set-Cookie（仅保留对当前主机生效的 Cookie）。
+     * 蓝奏云直链现在会进入“验证并下载”页，需要带上这次页面的 CDN 会话 Cookie 去 POST ajax.php。
+     */
+    private static String[] getTextWithCookie(String url, String referer) throws IOException {
+        Request.Builder rb = new Request.Builder().url(url).header("User-Agent", UA)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "zh-CN,zh;q=0.9");
+        if (referer != null && !referer.isEmpty()) rb.header("Referer", referer);
+        Response resp = CLIENT.newCall(rb.build()).execute();
+        try {
+            ResponseBody body = resp.body();
+            if (!resp.isSuccessful() || body == null) throw new IOException("HTTP " + resp.code());
+            String host = "";
+            try { host = new java.net.URL(url).getHost(); } catch (Exception ignored) {}
+            StringBuilder cookie = new StringBuilder();
+            for (String raw : resp.headers("Set-Cookie")) {
+                if (raw == null || raw.isEmpty()) continue;
+                String pair = raw.split(";", 2)[0];
+                int eq = pair.indexOf('=');
+                if (eq <= 0) continue;
+                String domain = "";
+                Matcher dm = Pattern.compile("(?i);\\s*domain=([^;]+)").matcher(raw);
+                if (dm.find()) domain = dm.group(1).trim();
+                if (domain.startsWith(".")) domain = domain.substring(1);
+                if (!domain.isEmpty() && host != null && !host.equalsIgnoreCase(domain)
+                        && !host.toLowerCase().endsWith("." + domain.toLowerCase())) {
+                    continue;
+                }
+                if (cookie.length() > 0) cookie.append("; ");
+                cookie.append(pair.trim());
+            }
+            return new String[]{body.string(), cookie.toString()};
+        } finally {
+            resp.close();
+        }
+    }
+
+    /**
+     * 处理蓝奏云“系统发现您的网络异常，需要验证后下载文件”二次验证页：
+     * 从页面脚本取出 file / sign，POST 同目录 ajax.php（el 对应页面上的验证按钮），成功时返回最终下载直链。
+     */
+    private static String resolveVerifyPage(String fileUrl, String html, String cookie) {
+        String fileTok = match(html, "data\\s*:\\s*\\{\\s*'file':'([^']+)'", 1);
+        String sign = match(html, "'sign':'([^']+)'", 1);
+        if (fileTok.isEmpty() || sign.isEmpty()) return "";
+        String ajaxUrl;
+        try {
+            ajaxUrl = new java.net.URL(new java.net.URL(fileUrl), "ajax.php").toString();
+        } catch (Exception e) {
+            return "";
+        }
+        String[] els = new String[]{"2", "1", "3"};
+        for (String el : els) {
+            try {
+                FormBody form = new FormBody.Builder()
+                        .add("file", fileTok).add("el", el).add("sign", sign).build();
+                Request.Builder rb = new Request.Builder().url(ajaxUrl).header("User-Agent", UA)
+                        .header("Accept", "application/json, text/javascript, */*")
+                        .header("Referer", fileUrl)
+                        .header("X-Requested-With", "XMLHttpRequest");
+                if (cookie != null && !cookie.isEmpty()) rb.header("Cookie", cookie);
+                rb.post(form);
+                Response resp = CLIENT.newCall(rb.build()).execute();
+                String text;
+                try {
+                    ResponseBody body = resp.body();
+                    if (!resp.isSuccessful() || body == null) continue;
+                    text = body.string();
+                } finally {
+                    resp.close();
+                }
+                JSONObject obj = new JSONObject(text);
+                if (obj.optInt("zt", 0) != 1) continue;
+                String u = obj.optString("url", "");
+                if (u.startsWith("http://") || u.startsWith("https://")) return u;
+                if (u.startsWith("?")) return "";
+            } catch (Exception ignored) {
+            }
+        }
+        return "";
+    }
+
     private static String postForm(String url, FormBody form, String referer) throws IOException {
         Request.Builder rb = new Request.Builder().url(url).header("User-Agent", UA)
                 .header("Accept", "application/json,text/plain,*/*");
@@ -208,5 +291,24 @@ public class LanzouUpdater {
         String url = root.optString("url", "");
         if (dom.isEmpty() || url.isEmpty()) return "";
         return dom + "/file/" + url;
+    }
+
+    /**
+     * 蓝奏云直链现在可能返回“验证并下载”二次校验页（HTML）：
+     * 下载端拿到 HTML 后调用这里，从页面脚本取 file / sign 并 POST ajax.php 换最终直链；失败返回空串。
+     */
+    public static String resolveVerifiedUrl(String fileUrl, String pageHtml, String cookie) {
+        if (pageHtml == null || !pageHtml.contains("ajax.php")) return "";
+        String u = resolveVerifyPage(fileUrl, pageHtml, cookie);
+        if (!u.isEmpty()) return u;
+        // sign 失效时重新取一次页面再试
+        try {
+            String[] page2 = getTextWithCookie(fileUrl, "");
+            if (page2[0] != null && page2[0].contains("ajax.php")) {
+                return resolveVerifyPage(fileUrl, page2[0], page2[1]);
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
     }
 }

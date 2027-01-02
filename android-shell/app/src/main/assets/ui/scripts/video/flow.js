@@ -52,6 +52,9 @@ var flowNextTitle = document.getElementById('flowNextTitle');
 var flowNextMeta = document.getElementById('flowNextMeta');
 var flowHintEl = document.getElementById('flowHint');
 var flowSeekHudEl = document.getElementById('flowSeekHud');
+var flowProgressEl = document.getElementById('flowProgress');
+var flowProgressFillEl = document.getElementById('flowProgressFill');
+var flowProgressTimeEl = document.getElementById('flowProgressTime');
 var flowCenterIcon = document.getElementById('flowCenterIcon');
 var flowCloseBtn = document.getElementById('flowClose');
 var flowLikeBtn = document.getElementById('flowLikeBtn');
@@ -529,6 +532,9 @@ var flowProxyUrl = '';
 async function flowLoadVideo(item, token) {
   if (!item || !flowState.open) return;
   flowHideSeekHud();
+  flowStopAccelerate();
+  if (flowOverlay) flowOverlay.classList.remove('flow-portrait');
+  try { flowVideo.playbackRate = 1; } catch (e) {}
   flowShowLoading('加载中…');
   flowVideo.classList.remove('vp-video-ready');
   try { flowVideo.pause(); } catch (e) {}
@@ -750,7 +756,7 @@ function enterFlowMode(video) {
     flowTrack.style.transform = 'translate3d(0,0,0)';
   }
   flowRenderSlides();
-  flowShowHint('上滑切换 · 点击暂停 · 横滑快进/快退', 2800);
+  flowShowHint('上滑切换 · 点击暂停 · 横滑快进/快退 · 长按下半屏加速', 2800);
   if (typeof releaseAllVideoPrefetch === 'function') releaseAllVideoPrefetch();
   flowPrefetchNext();
   flowLoadVideo(item, ++flowState.playToken);
@@ -768,6 +774,9 @@ function closeFlowMode() {
   flowState.animToken += 1;
   flowState.pendingResumeTime = 0;
   flowHideSeekHud();
+  flowStopAccelerate();
+  flowTouch.holdConsumed = false;
+  if (flowOverlay) flowOverlay.classList.remove('flow-portrait');
   clearTimeout(flowState.hintTimer);
   clearTimeout(flowState.iconTimer);
   clearTimeout(flowState.enterTimer);
@@ -791,8 +800,8 @@ function closeFlowMode() {
   flowHideMask();
   return true;
 }
-/* 流视频手势：竖向跟手切换 + 单击暂停 + 横向拖动快进/快退 */
-var flowTouch = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0, t: 0, dragging: false, axis: 0, seeking: false, seekBase: 0, seekTarget: 0, seekSpan: 0 };
+/* 流视频手势：竖向跟手切换 + 单击暂停 + 横向拖动快进/快退 + 长按下半屏 2× 加速 */
+var flowTouch = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0, t: 0, dragging: false, axis: 0, seeking: false, seekBase: 0, seekTarget: 0, seekSpan: 0, holdTimer: 0, accelerate: false, accelRaf: 0, holdConsumed: false };
 function flowTouchPoint(e) {
   if (!e.touches) return null;
   for (var i = 0; i < e.touches.length; i++) {
@@ -830,7 +839,58 @@ function flowUpdateHorizontalSeek(dx) {
   flowTouch.seeking = true;
   flowShowSeekHud(target, flowTouch.seekBase);
 }
+/* 手机竖屏比例视频：顶部与 APP 顶部贴齐 */
+function flowApplyVideoFit() {
+  if (!flowOverlay || !flowVideo) return;
+  var w = Number(flowVideo.videoWidth) || 0;
+  var h = Number(flowVideo.videoHeight) || 0;
+  flowOverlay.classList.toggle('flow-portrait', w > 0 && h > w * 1.05);
+}
+/* 长按下半屏 2× 加速：显示进度条 */
+var FLOW_HOLD_MS = 450;
+var FLOW_HOLD_SPEED = 2;
+var FLOW_TOUCH_SLOP = 14; /* 长按期间容忍的手指抖动（CSS px），超过才判定为滑动 */
+function flowUpdateAccelProgress() {
+  if (!flowVideo || !flowProgressEl) return;
+  var cur = Number(flowVideo.currentTime) || 0;
+  var dur = Number(flowVideo.duration);
+  var ratio = (isFinite(dur) && dur > 0) ? Math.max(0, Math.min(1, cur / dur)) : 0;
+  if (flowProgressFillEl) flowProgressFillEl.style.transform = 'scaleX(' + ratio + ')';
+  if (flowProgressTimeEl) {
+    flowProgressTimeEl.textContent = flowFormatSeekTime(cur) + (isFinite(dur) && dur > 0 ? ' / ' + flowFormatSeekTime(dur) : '');
+  }
+}
+function flowCancelHoldTimer() {
+  if (flowTouch.holdTimer) { clearTimeout(flowTouch.holdTimer); flowTouch.holdTimer = 0; }
+}
+function flowStartAccelerate() {
+  if (!flowVideo || !flowState.open || flowTouch.accelerate) return;
+  flowTouch.holdConsumed = true;
+  if (flowVideo.paused) return;
+  flowTouch.accelerate = true;
+  try { flowVideo.playbackRate = FLOW_HOLD_SPEED; } catch (e) {}
+  if (flowProgressFillEl) flowProgressFillEl.style.transform = 'scaleX(0)';
+  if (flowProgressEl) flowProgressEl.hidden = false;
+  flowUpdateAccelProgress();
+  if (flowTouch.accelRaf) cancelAnimationFrame(flowTouch.accelRaf);
+  var tick = function () {
+    if (!flowTouch.accelerate) return;
+    flowUpdateAccelProgress();
+    flowTouch.accelRaf = requestAnimationFrame(tick);
+  };
+  flowTouch.accelRaf = requestAnimationFrame(tick);
+}
+function flowStopAccelerate() {
+  flowCancelHoldTimer();
+  if (flowTouch.accelRaf) { cancelAnimationFrame(flowTouch.accelRaf); flowTouch.accelRaf = 0; }
+  if (flowProgressEl) flowProgressEl.hidden = true;
+  if (!flowTouch.accelerate) return;
+  flowTouch.accelerate = false;
+  try { if (flowVideo) flowVideo.playbackRate = 1; } catch (e) {}
+}
 if (flowOverlay) {
+  /* 屏蔽长按视频触发的系统上下文菜单（否则真机上会被打断/弹菜单） */
+  flowOverlay.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   flowOverlay.addEventListener('touchstart', function (e) {
     if (!flowState.open || flowState.animating) return;
     if (e.target && e.target.closest && e.target.closest('#flowClose, #flowCommentMask, #flowRail, #flowUpFollowBtn')) return;
@@ -848,6 +908,16 @@ if (flowOverlay) {
     flowTouch.seekTarget = flowTouch.seekBase;
     flowTouch.seekSpan = 0;
     flowHideSeekHud();
+    flowStopAccelerate();
+    flowTouch.holdConsumed = false;
+    /* 长按下半屏 2× 加速 */
+    if (flowTouch.sy > flowH() * 0.5) {
+      flowTouch.holdTimer = setTimeout(function () {
+        flowTouch.holdTimer = 0;
+        if (!flowTouch.active || flowTouch.axis || flowTouch.dragging || flowTouch.seeking) return;
+        flowStartAccelerate();
+      }, FLOW_HOLD_MS);
+    }
   }, { passive: true });
   flowOverlay.addEventListener('touchmove', function (e) {
     if (!flowTouch.active) return;
@@ -856,8 +926,14 @@ if (flowOverlay) {
     var dx = t.clientX - flowTouch.sx;
     var dy = t.clientY - flowTouch.sy;
     flowTouch.dx = dx; flowTouch.dy = dy;
+    /* 已进入长按加速：忽略手指微小抖动，保持 2× 直到松手 */
+    if (flowTouch.accelerate) {
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
     if (!flowTouch.axis) {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) < FLOW_TOUCH_SLOP && Math.abs(dy) < FLOW_TOUCH_SLOP) return;
+      if (flowTouch.holdTimer) flowCancelHoldTimer();
       flowTouch.axis = Math.abs(dy) >= Math.abs(dx) ? 'v' : 'h';
       if (flowTouch.axis === 'v') flowTouch.dragging = true;
     }
@@ -877,6 +953,11 @@ if (flowOverlay) {
   flowOverlay.addEventListener('touchend', function () {
     if (!flowTouch.active) return;
     flowTouch.active = false;
+    flowStopAccelerate();
+    if (flowTouch.holdConsumed) {
+      flowTouch.holdConsumed = false;
+      return;
+    }
     if (!flowState.open) { flowHideSeekHud(); return; }
     var dx = flowTouch.dx, dy = flowTouch.dy;
     var dt = Math.max(1, performance.now() - flowTouch.t);
@@ -910,6 +991,8 @@ if (flowOverlay) {
     flowTouch.active = false;
     flowTouch.dragging = false;
     flowTouch.seeking = false;
+    flowTouch.holdConsumed = false;
+    flowStopAccelerate();
     flowHideSeekHud();
     if (flowState.open) flowSnapBack();
   }, { passive: true });
@@ -988,6 +1071,7 @@ if (flowVideo) {
   flowVideo.addEventListener('canplay', function () { if (flowVideo.currentSrc) flowHideMask(); });
   flowVideo.addEventListener('waiting', function () { if (flowVideo.currentSrc) flowShowLoading('缓冲中…'); });
   flowVideo.addEventListener('error', function () { flowVideo.classList.remove('vp-video-ready'); if (flowState.open && flowVideo.getAttribute('src')) flowShowError('播放失败，上滑看下一个'); });
+  flowVideo.addEventListener('loadedmetadata', function () { flowApplyVideoFit(); });
 }
 /* 首页顶部下滑保持 0.8 秒：流视频页面从上方滑下进入（取消原长按拖动设计） */
 var FLOW_HOLD_START_DIST = 18;
