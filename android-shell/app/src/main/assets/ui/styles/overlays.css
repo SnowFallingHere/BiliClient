@@ -330,7 +330,7 @@
   .update-banner {
     position: fixed; left: 12px; right: 12px;
     top: calc(56px + env(safe-area-inset-top, 0px));
-    z-index: 130;
+    z-index: 94; /* 高于主页面/底部导航，低于视频层(100)/消息(95)/直播(110)，避免盖在视频或全屏页上 */
     display: flex; align-items: center; gap: 6px;
     padding: 7px 8px 7px 12px;
     border-radius: 14px;
@@ -371,7 +371,7 @@
   .toast {
     position: fixed; left: 50%; bottom: 92px;
     transform: translateX(-50%);
-    z-index: 200;
+    z-index: 400; /* 高于评论详情(310)/回复弹窗(330)/评论输入(340)/看图(360)，否则这些层里的 toast 会被盖住 */
     background: rgba(0, 0, 0, 0.78); color: #fff;
     font-size: 13px; padding: 8px 16px; border-radius: 18px;
     max-width: 80vw; text-align: center;

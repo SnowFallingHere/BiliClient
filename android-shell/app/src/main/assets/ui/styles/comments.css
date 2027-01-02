@@ -210,6 +210,12 @@
     transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
   }
   .comment-detail[hidden] { display: none; }
+  /* 评论详情滑入/滑出期间的实底垫层：置顶态视频层是透明的，没有它时滑动动画会透出首页推荐（闪屏） */
+  .comment-detail-backdrop {
+    position: fixed; inset: 0; z-index: 305;
+    background: var(--bg);
+  }
+  .comment-detail-backdrop[hidden] { display: none; }
   .comment-detail.show { transform: translateX(0); }
   /* 评论详情打开时：视频与弹幕栏置顶常驻，详情内容从下方独立滚动 */
   .comment-detail.with-pinned-video {

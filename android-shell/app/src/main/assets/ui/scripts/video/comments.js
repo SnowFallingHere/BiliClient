@@ -1118,6 +1118,7 @@ function renderPreviewBox(box, rootRpid) {
 
 /* ---------- 评论详情页（独立页面：完整回复 + 贯穿树状线） ---------- */
 var commentDetail = document.getElementById('commentDetail');
+var commentDetailBackdrop = document.getElementById('commentDetailBackdrop');
 var detailScroll = document.getElementById('detailScroll');
 var detailRoot = document.getElementById('detailRoot');
 var detailReplies = document.getElementById('detailReplies');
@@ -1149,7 +1150,11 @@ function syncCommentDetailPinnedState() {
   commentDetail.style.setProperty('--pinned-video-top', Math.max(0, Math.round(topPx)) + 'px');
 }
 function pinVideoForCommentDetail() {
-  if (commentDetailPinned) return;
+  if (commentDetailPinned) {
+    var voNow = document.getElementById('videoOverlay');
+    if (voNow && voNow.classList.contains('detail-pinned')) return;
+    commentDetailPinned = false;
+  }
   if (!state.overlayOpen || state.flowCommentCtx) return;
   var vo = document.getElementById('videoOverlay');
   if (!vo || vo.hidden) return;
@@ -1158,6 +1163,7 @@ function pinVideoForCommentDetail() {
   if (typeof vpPlayerWrap === 'undefined' || !vpPlayerWrap) return;
   commentDetailPrevScroll = overlayScroll.scrollTop || 0;
   overlayScroll.scrollTop = 0;
+  vo.classList.remove('detail-closing');
   vo.classList.add('detail-pinned');
   commentDetail.classList.add('with-pinned-video');
   commentDetailPinned = true;
@@ -1184,6 +1190,7 @@ function closeCommentDetail(immediate) {
   if (!state.detailOpen) return false;
   state.detailOpen = false;
   if (detailBadgeObserver) detailBadgeObserver.disconnect();
+  if (commentDetailBackdrop) commentDetailBackdrop.hidden = true;
   if (immediate) {
     commentDetail.classList.remove('show');
     commentDetail.hidden = true;
@@ -1218,6 +1225,8 @@ function openCommentDetail(rootRpid) {
   state.detailRootRpid = detailRootRpid;
   state.detailOpen = true;
   state.detailPageLoading = false;
+  // 先铺实底垫层，再滑入详情：避免置顶透明视频层下透出首页推荐
+  if (commentDetailBackdrop) commentDetailBackdrop.hidden = false;
   commentDetail.hidden = false;
   void commentDetail.offsetWidth;
   commentDetail.classList.add('show');
