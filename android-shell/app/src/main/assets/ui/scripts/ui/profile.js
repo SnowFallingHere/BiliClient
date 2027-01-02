@@ -138,6 +138,12 @@ function renderProfilePanel() {
   if (profileState.tab === 'follow') {
     renderFollowingsPanel(panel);
     if (!profileState.followings.loaded && !profileState.followings.loading) loadProfileFollowings(false);
+    return;
+  }
+  if (profileState.tab === 'msg') {
+    if (typeof renderActivityMessagePanel === 'function') renderActivityMessagePanel(panel);
+    if (typeof runActivityCheck === 'function') runActivityCheck(false);
+    return;
   }
 }
 async function loadProfileHistory(more) {
@@ -360,7 +366,7 @@ function renderProfile() {
             '<div class="profile-uid">登录后同步评论与个人数据</div>' +
           '</div>' +
         '</div>' +
-        '<button class="profile-action primary" id="loginBtn">扫码登录</button>' +
+        '<button class="profile-action primary" id="loginBtn">手机号验证码 / 扫码登录</button>' +
       '</div>';
     applyProfileNickLayout();
     var gearBtn = document.getElementById('profileSettingsBtn');
@@ -409,5 +415,5 @@ function renderProfile() {
   if (typeof hardcoreRefresh === 'function') hardcoreRefresh(u.mid);
   var gearBtn = document.getElementById('profileSettingsBtn');
   if (gearBtn) gearBtn.addEventListener('click', openSettingsPage);
+  if (typeof updateActivityBadges === 'function') updateActivityBadges();
 }
-

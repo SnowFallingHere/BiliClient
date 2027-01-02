@@ -427,6 +427,7 @@ function renderCommentItem(reply, opts) {
         '<span class="comment-uname' + verifyClass + '">' + esc(member.uname || '匿名用户') + '</span>' +
         renderLevelBadge(memberLevel, memberSenior) +
         renderUserBadges(member) +
+        (reply._ownPinned ? '<span class="my-pin-badge">我的评论 · 置顶</span>' : '') +
       '</div>' +
       '<div class="comment-badges"><span class="comp-tag comp-tag-placeholder">成分分析中…</span></div>' +
       '<div class="comment-text"></div>' +

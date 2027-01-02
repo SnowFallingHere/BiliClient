@@ -6,9 +6,9 @@
 
 ## 下载安装
 
-从 [Releases](https://github.com/SnowFallingHere/BiliClient/releases) 页面下载 `BiliClient-1.0.0-release.apk`，安装时需允许「未知来源应用」；部分系统如弹出 Play Protect 或纯净模式提示，选择继续安装即可。
+从蓝奏云固定分享页下载最新 `BiliClient-x.y.z-release.apk`：[https://wwauf.lanzouw.com/b0o0surbg](https://wwauf.lanzouw.com/b0o0surbg)（访问密码：`7aev`）。安装时需允许「未知来源应用」；部分系统如弹出 Play Protect 或纯净模式提示，选择继续安装即可。
 
-当前版本：**v1.0.0**（正式签名，Release 构建，安装包不内置任何插件）
+当前版本：**v1.0.2**（正式签名，Release 构建，安装包不内置任何插件）
 
 ## 截图
 
@@ -85,6 +85,11 @@ keyPassword=******
 ```
 
 未提供签名文件时仍可构建 Debug 版，Release 构建不会自动签名。签名密钥与 `keystore.properties` 不随仓库分发。
+
+### 版本号与发布规则
+
+- **每次推送 / 发布必须自动将版本号加 0.01**：版本号末位递增一位，即 `1.0.0 → 1.0.1 → 1.0.2`，同时 `versionCode` 自动 +1。
+- 发布使用 `node scripts/lanzou-release.mjs`：脚本会自动将 `android-shell/app/build.gradle` 的版本号 +0.01、构建 Release APK，并上传到蓝奏云固定分享文件夹，更新 `local-secrets/lanzou-latest.json`（登录会话与凭据只保存在本地 `local-secrets/`，不提交到仓库）。
 
 ## 外置插件（可选）
 

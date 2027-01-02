@@ -1,0 +1,12 @@
+{
+  "name": "biliclient-scripts",
+  "private": true,
+  "type": "module",
+  "description": "BiliClient local release automation scripts",
+  "scripts": {
+    "lanzou:release": "node lanzou-release.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

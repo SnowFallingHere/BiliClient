@@ -52,35 +52,69 @@ public final class BiliAuth {
     }
 
     private static Response request(String url, Map<String, String> cookies) throws Exception {
+        return request(url, "GET", null, cookies, "https://www.bilibili.com/");
+    }
+
+    private static Response requestWithBody(String url, String formBody, Map<String, String> cookies, String referer) throws Exception {
+        return request(url, "POST", formBody, cookies, referer);
+    }
+
+    private static Response request(String url, String method, String body, Map<String, String> cookies, String referer) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(10000);
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(12000);
+        conn.setReadTimeout(12000);
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", UA);
-        conn.setRequestProperty("Referer", "https://www.bilibili.com/");
+        conn.setRequestProperty("Referer", referer == null ? "https://www.bilibili.com/" : referer);
         conn.setRequestProperty("Origin", "https://www.bilibili.com");
         conn.setRequestProperty("Accept", "application/json, text/plain, */*");
-        if (cookies != null && !cookies.isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            for (Map.Entry<String, String> entry : cookies.entrySet()) {
-                if (sb.length() > 0) {
-                    sb.append("; ");
+        if ("POST".equals(method)) {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+        }
+        Map<String, String> merged = new HashMap<>();
+        try {
+            String stored = CookieManager.getInstance().getCookie("https://www.bilibili.com");
+            if (stored != null && !stored.isEmpty()) {
+                for (String pair : stored.split(";")) {
+                    int eq = pair.indexOf('=');
+                    if (eq > 0) merged.put(pair.substring(0, eq).trim(), pair.substring(eq + 1).trim());
                 }
+            }
+        } catch (Exception ignored) {
+        }
+        if (cookies != null) {
+            for (Map.Entry<String, String> entry : cookies.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                    merged.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        if (!merged.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (Map.Entry<String, String> entry : merged.entrySet()) {
+                if (sb.length() > 0) sb.append("; ");
                 sb.append(entry.getKey()).append('=').append(entry.getValue());
             }
             conn.setRequestProperty("Cookie", sb.toString());
         }
+        if ("POST".equals(method) && body != null) {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            try (java.io.OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+            }
+        }
 
         int httpCode = conn.getResponseCode();
         InputStream in = (httpCode >= 200 && httpCode < 400) ? conn.getInputStream() : conn.getErrorStream();
-        StringBuilder body = new StringBuilder();
+        StringBuilder respBody = new StringBuilder();
         if (in != null) {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                 char[] buffer = new char[4096];
                 int count;
                 while ((count = reader.read(buffer)) > 0) {
-                    body.append(buffer, 0, count);
+                    respBody.append(buffer, 0, count);
                 }
             }
         }
@@ -97,7 +131,7 @@ public final class BiliAuth {
             }
         }
         conn.disconnect();
-        return new Response(httpCode, body.toString(), setCookies);
+        return new Response(httpCode, respBody.toString(), setCookies);
     }
 
     private static void absorbSetCookie(Map<String, String> target, String raw) {
@@ -129,6 +163,55 @@ public final class BiliAuth {
     /** 3) 用户信息（code=-101 表示未登录/登录失效） */
     public static Response nav(Map<String, String> cookies) throws Exception {
         return request("https://api.bilibili.com/x/web-interface/nav", cookies);
+    }
+
+    private static String urlEnc(String s) {
+        try {
+            return java.net.URLEncoder.encode(s == null ? "" : s, "UTF-8");
+        } catch (Exception e) {
+            return s == null ? "" : s;
+        }
+    }
+
+    /**
+     * 申请登录风控验证码预信息：data.type=geetest（极验 v3）/ geetest4 / img，
+     * data.token 为登录密钥，data.geetest.gt + challenge 用于拉起极验组件
+     */
+    public static Response captcha(String source) throws Exception {
+        String safeSource = source == null || source.isEmpty() ? "main_web" : source;
+        return request("https://passport.bilibili.com/x/passport-login/captcha?source=" + urlEnc(safeSource),
+                "GET", null, null, "https://passport.bilibili.com/login");
+    }
+
+    /** 手机号验证码登录：发送短信验证码（必须附带极验 v3 验证结果 validate/challenge/seccode 与登录密钥 token） */
+    public static Response smsSend(String tel, String cid, String token, String challenge,
+                                   String validate, String seccode, Map<String, String> cookies) throws Exception {
+        StringBuilder form = new StringBuilder();
+        form.append("source=main_web");
+        form.append("&tel=").append(urlEnc(tel));
+        form.append("&cid=").append(urlEnc(cid == null || cid.isEmpty() ? "86" : cid));
+        form.append("&token=").append(urlEnc(token == null ? "" : token));
+        form.append("&challenge=").append(urlEnc(challenge == null ? "" : challenge));
+        form.append("&validate=").append(urlEnc(validate == null ? "" : validate));
+        form.append("&seccode=").append(urlEnc(seccode == null ? "" : seccode));
+        String csrf = cookies != null ? cookies.get("bili_jct") : null;
+        form.append("&csrf=").append(urlEnc(csrf == null ? "" : csrf));
+        return requestWithBody("https://passport.bilibili.com/x/passport-login/web/sms/send",
+                form.toString(), cookies, "https://passport.bilibili.com/login");
+    }
+
+    /** 手机号验证码登录：校验验证码并登录 */
+    public static Response smsLogin(String tel, String code, String cid, String captchaKey, Map<String, String> cookies) throws Exception {
+        StringBuilder form = new StringBuilder();
+        form.append("cid=").append(urlEnc(cid == null || cid.isEmpty() ? "86" : cid));
+        form.append("&tel=").append(urlEnc(tel));
+        form.append("&code=").append(urlEnc(code));
+        form.append("&source=main_web");
+        form.append("&captcha_key=").append(urlEnc(captchaKey == null ? "" : captchaKey));
+        String csrf = cookies != null ? cookies.get("bili_jct") : null;
+        form.append("&csrf=").append(urlEnc(csrf == null ? "" : csrf));
+        return requestWithBody("https://passport.bilibili.com/x/passport-login/web/login/sms",
+                form.toString(), cookies, "https://passport.bilibili.com/login");
     }
 
     /**

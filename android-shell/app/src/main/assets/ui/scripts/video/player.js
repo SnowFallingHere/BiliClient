@@ -36,6 +36,7 @@ var vpPlayBtn = document.getElementById('vpPlayBtn');
 var vpTime = document.getElementById('vpTime');
 var vpMuteBtn = document.getElementById('vpMuteBtn');
 var vpFullBtn = document.getElementById('vpFullBtn');
+var vpFlowBtn = document.getElementById('vpFlowBtn');
 var vpMoreBtn = document.getElementById('vpMoreBtn');
 var vpMoreMask = document.getElementById('vpMoreMask');
 var vpMoreBody = document.getElementById('vpMoreBody');
@@ -67,8 +68,62 @@ var player = {
   bgAudioActive: false,
   pendingBgResume: false,
   autoFullscreen: false,
+  videoRatio: 0,
   timers: { controls: 0, flash: 0, flashOff: 0 }
 };
+/* ---------- 视频页画幅适配：竖屏/手机比例视频按实际比例放大播放器 ---------- */
+function vpVideoPortraitRatio(w, h, rotate) {
+  w = Number(w) || 0;
+  h = Number(h) || 0;
+  var sw = (Math.abs(Math.round((Number(rotate) || 0) / 90)) % 2) === 1;
+  if (sw) { var t = w; w = h; h = t; }
+  if (!(w > 0 && h > 0)) return 0;
+  return h / w;
+}
+function updateVpOverlayMetrics() {
+  if (!overlay) return;
+  try {
+    var dm = overlay.querySelector('.dm-bar');
+    var h = dm ? dm.offsetHeight : 0;
+    if (h > 0) overlay.style.setProperty('--vp-dm-bar-h', h + 'px');
+  } catch (e) {}
+}
+function updateVpPortraitPlayerHeight() {
+  if (!overlay) return;
+  updateVpOverlayMetrics();
+  var ratio = Number(player.videoRatio) || 0;
+  if (!(ratio > 1.05)) return;
+  var vw = window.innerWidth || document.documentElement.clientWidth || 412;
+  var vh = window.innerHeight || document.documentElement.clientHeight || 818;
+  // 竖屏视频连同下方弹幕栏最多占半屏，给评论区留出足够空间
+  var dmBar = document.querySelector('#videoOverlay .dm-bar');
+  var dmH = dmBar ? dmBar.offsetHeight : 0;
+  if (!dmH) dmH = 52;
+  var maxH = Math.max(120, Math.floor(vh * 0.5) - dmH);
+  var h = Math.min(vw * ratio, maxH);
+  overlay.style.setProperty('--vp-player-h', Math.max(120, Math.round(h)) + 'px');
+  overlay.classList.add('vp-portrait');
+}
+function applyVpPlayerAspect(w, h, rotate) {
+  var ratio = vpVideoPortraitRatio(w, h, rotate);
+  if (!(ratio > 1.05)) {
+    player.videoRatio = 0;
+    if (overlay) {
+      overlay.classList.remove('vp-portrait');
+      overlay.style.removeProperty('--vp-player-h');
+    }
+    return;
+  }
+  player.videoRatio = ratio;
+  updateVpPortraitPlayerHeight();
+}
+function resetVpPlayerAspect() {
+  player.videoRatio = 0;
+  if (overlay) {
+    overlay.classList.remove('vp-portrait');
+    overlay.style.removeProperty('--vp-player-h');
+  }
+}
 function playerIsCurrent(session) { return !!session && session === player.session; }
 function playerBeginSession(bvid) {
   player.session += 1;
@@ -250,6 +305,7 @@ function renderPlayerChrome() {
   vpPlayerWrap.classList.toggle('is-loading', loading);
   vpPlayerWrap.classList.toggle('is-playing', !paused);
   if (overlay) overlay.classList.toggle('is-playing', !paused);
+  if (document.body) document.body.classList.toggle('vp-playing', !paused && !!(state && state.overlayOpen));
   vpPlayerWrap.classList.toggle('vp-fullscreen', !!player.fullscreen);
   vpFullBtn.classList.toggle('is-full', !!player.fullscreen);
   vpFullBtn.setAttribute('aria-label', player.fullscreen ? '退出全屏' : '全屏');
@@ -343,11 +399,20 @@ function seekFromSlider() {
   vpTime.textContent = formatDuration(t) + ' / ' + formatDuration(dur);
   if (typeof updateSubtitleAt === 'function') updateSubtitleAt();
 }
+function applyHostOrientation(landscape) {
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setScreenOrientation === 'function') {
+      window.AndroidBridge.setScreenOrientation(landscape ? 'landscape' : 'portrait');
+    }
+  } catch (e) {}
+}
 function setFullscreen(on, fromAuto) {
   var enable = typeof on === 'boolean' ? on : !player.fullscreen;
   if (!fromAuto) player.autoFullscreen = false;
   else if (enable) player.autoFullscreen = true;
+  var changed = player.fullscreen !== enable;
   player.fullscreen = enable;
+  if (!fromAuto && changed) applyHostOrientation(enable);
   renderPlayerChrome();
   if (!enable && typeof setFloatCommentsOpen === 'function') setFloatCommentsOpen(false);
   if (typeof onPlayerFullscreenChange === 'function') onPlayerFullscreenChange(enable);
@@ -355,6 +420,8 @@ function setFullscreen(on, fromAuto) {
 }
 function syncOrientationFullscreen() {
   if (!state.overlayOpen) return;
+  updateVpOverlayMetrics();
+  updateVpPortraitPlayerHeight();
   var landscape = window.innerWidth > window.innerHeight;
   if (landscape) {
     if (!player.fullscreen) setFullscreen(true, true);
@@ -565,6 +632,12 @@ vpFullBtn.addEventListener('click', function (e) {
   e.stopPropagation();
   setFullscreen();
 });
+if (vpFlowBtn) {
+  vpFlowBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (typeof openFlowFromCurrentVideo === 'function') openFlowFromCurrentVideo();
+  });
+}
 /* ---------- B站 AI 原声翻译（AI 配音）：原声 MP4 静音播放画面 + DASH 音频轨同步播放 ---------- */
 var playerDub = {
   languages: [],
@@ -924,7 +997,12 @@ vpSeek.addEventListener('change', function () {
     showControls(!videoEl.paused);
   }, { passive: true });
 });
-videoEl.addEventListener('loadedmetadata', updateTimeUI);
+videoEl.addEventListener('loadedmetadata', function () {
+  updateTimeUI();
+  if (state.overlayOpen && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+    applyVpPlayerAspect(videoEl.videoWidth, videoEl.videoHeight, 0);
+  }
+});
 videoEl.addEventListener('durationchange', updateTimeUI);
 videoEl.addEventListener('timeupdate', updateTimeUI);
 videoEl.addEventListener('play', updatePlayUI);
@@ -1533,6 +1611,7 @@ function clearMiniContentFx() {
 function setMiniBar(on) {
   on = !!on;
   if (vpPlayerWrap.classList.contains('vp-mini') === on) return;
+  if (overlay) overlay.classList.toggle('vp-mini-mode', on);
   var delta = Math.max(0, Math.round(vpPlayerWrap.offsetHeight || (window.innerWidth * 9 / 16)) - 44);
   if (vpContent && delta > 0) {
     // FLIP：布局高度只切换一次，视觉位移用 transform 合成层补间，避免每帧重排整页评论
@@ -1631,13 +1710,16 @@ function setTab(tab) {
   var idx = visible.indexOf(tab);
   tabIndicator.style.width = (100 / n) + '%';
   tabIndicator.style.transform = 'translateX(' + (idx * 100) + '%)';
+  if (typeof updateCommentComposerBar === 'function') updateCommentComposerBar();
 }
 
 function resetVideoPage() {
   if (typeof historyReportFlush === 'function') historyReportFlush();
   if (typeof clearMiniContentFx === 'function') clearMiniContentFx();
+  resetVpPlayerAspect();
   if (videoEl) videoEl.classList.remove('vp-video-ready');
   vpPlayerWrap.classList.remove('vp-mini');
+  if (overlay) overlay.classList.remove('vp-mini-mode');
   hideVpMoreSheetNow();
   hideDmSheetNow();
   vpTitle.textContent = '加载中…';
@@ -1703,6 +1785,7 @@ async function openVideoOverlay(bvid, rect, coverUrl) {
   overlayScroll.scrollTop = 0;
   if (typeof collectionState !== 'undefined') collectionState.pendingTab = '';
   resetVideoPage();
+  updateVpOverlayMetrics();
   setVideoCover(coverUrl || findCoverForBvid(bvid));
   animateOverlayIn(rect);
   updateBottomNav();
@@ -1712,12 +1795,15 @@ async function openVideoOverlay(bvid, rect, coverUrl) {
 
 function closeVideoOverlay() {
   if (!state.overlayOpen) return false;
+  if (player.fullscreen) setFullscreen(false);
   if (typeof pluginUpdateNoVideo === 'function') pluginUpdateNoVideo();
   if (typeof historyReportFlush === 'function') historyReportFlush();
   hideVpMoreSheetNow();
   hideDmSheetNow();
   state.overlayOpen = false;
+  if (document.body) document.body.classList.remove('vp-playing');
   state.loadToken++;
+  if (typeof updateCommentComposerBar === 'function') updateCommentComposerBar();
   stopDmLoop();
   stopVideo();
   if (typeof releaseVideoPrefetchForBvid === 'function' && state.currentBvid) {
@@ -1861,6 +1947,9 @@ async function loadVideoPage(bvid, targetCid) {
     player.aid = view.aid;
     player.cid = view.cid;
     player.bvid = view.bvid || bvid;
+    var dim = view && view.dimension;
+    if (dim && dim.width && dim.height) applyVpPlayerAspect(dim.width, dim.height, dim.rotate || 0);
+    else resetVpPlayerAspect();
     state.commentPage = 1;
     state.commentReplies = [];
     state.commentSeen = {};

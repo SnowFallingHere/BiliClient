@@ -1081,16 +1081,26 @@ function renderPreviewBox(box, rootRpid) {
     return;
   }
   box.innerHTML = '';
-  var top = cache.replies.slice().sort(function (a, b) { return (b.like || 0) - (a.like || 0); }).slice(0, 3);
-  box.appendChild(buildPreviewThread(top, rootRpid));
-  var btn = document.createElement('button');
-  btn.className = 'show-replies-btn';
-  btn.textContent = '共 ' + formatCount(cache.total || cache.replies.length) + ' 条回复 · 查看全部 ›';
-  btn.addEventListener('click', function (e) {
-    e.stopPropagation();
-    openCommentDetail(rootRpid);
-  });
-  box.appendChild(btn);
+  var totalReplies = Number(cache.total) || cache.replies.length;
+  var maxLike = 0;
+  cache.replies.forEach(function (r) { if ((Number(r.like) || 0) > maxLike) maxLike = Number(r.like) || 0; });
+  if (totalReplies <= 3) {
+    // 有且仅有 3 条（或更少）回复：直接全部展示，无需进入评论详情
+    box.appendChild(buildPreviewThread(cache.replies.slice(0, totalReplies), rootRpid));
+  } else {
+    if (maxLike > 15) {
+      var top = cache.replies.slice().sort(function (a, b) { return (b.like || 0) - (a.like || 0); }).slice(0, 3);
+      box.appendChild(buildPreviewThread(top, rootRpid));
+    }
+    var btn = document.createElement('button');
+    btn.className = 'show-replies-btn';
+    btn.textContent = '共 ' + formatCount(totalReplies) + ' 条回复 · 查看全部 ›';
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openCommentDetail(rootRpid);
+    });
+    box.appendChild(btn);
+  }
   var els = [];
   collectCommentEls(box, els);
   els.forEach(activateCommentEl);
@@ -1117,7 +1127,27 @@ var detailRootRpid = null;
 var commentDetailPinned = false;
 var commentDetailPrevScroll = 0;
 
-/* 普通视频页打开评论详情：把播放器与弹幕栏置顶常驻，详情从它们下方滚动 */
+/* 普通视频页打开评论详情：播放中把播放器与弹幕栏置顶常驻；暂停时最小化为返回视频小栏 */
+function syncCommentDetailPinnedState() {
+  if (!commentDetailPinned) return;
+  var vo = document.getElementById('videoOverlay');
+  if (!vo || !vo.classList.contains('detail-pinned')) return;
+  var paused = !!(typeof videoEl !== 'undefined' && videoEl && videoEl.paused);
+  if (vo) vo.classList.toggle('detail-paused', paused);
+  commentDetail.classList.toggle('detail-paused', paused);
+  var topPx = 44;
+  if (!paused) {
+    try {
+      var pr = vpPlayerWrap.getBoundingClientRect();
+      var dm = document.querySelector('#videoOverlay .dm-bar');
+      var dr = dm ? dm.getBoundingClientRect() : null;
+      if (dr && dr.bottom > pr.bottom) topPx = dr.bottom;
+      else if (dr && dr.height > 0) topPx = pr.bottom;
+      else topPx = pr.bottom;
+    } catch (e) { topPx = 0; }
+  }
+  commentDetail.style.setProperty('--pinned-video-top', Math.max(0, Math.round(topPx)) + 'px');
+}
 function pinVideoForCommentDetail() {
   if (commentDetailPinned) return;
   if (!state.overlayOpen || state.flowCommentCtx) return;
@@ -1131,40 +1161,53 @@ function pinVideoForCommentDetail() {
   vo.classList.add('detail-pinned');
   commentDetail.classList.add('with-pinned-video');
   commentDetailPinned = true;
-  var topPx = 0;
-  try {
-    var pr = vpPlayerWrap.getBoundingClientRect();
-    var dm = document.querySelector('#videoOverlay .dm-bar');
-    var dr = dm ? dm.getBoundingClientRect() : null;
-    if (dr && dr.bottom > pr.bottom) topPx = dr.bottom;
-    else if (dr && dr.height > 0) topPx = pr.bottom;
-    else topPx = pr.bottom;
-  } catch (e) {}
-  commentDetail.style.setProperty('--pinned-video-top', Math.max(0, Math.round(topPx)) + 'px');
+  syncCommentDetailPinnedState();
 }
 function unpinVideoFromCommentDetail() {
   if (!commentDetailPinned) return;
   commentDetailPinned = false;
   var vo = document.getElementById('videoOverlay');
-  if (vo) vo.classList.remove('detail-pinned');
-  commentDetail.classList.remove('with-pinned-video');
+  if (vo) vo.classList.remove('detail-pinned', 'detail-paused', 'detail-closing');
+  commentDetail.classList.remove('with-pinned-video', 'detail-paused');
   try { commentDetail.style.removeProperty('--pinned-video-top'); } catch (e) {}
-  try { if (typeof overlayScroll !== 'undefined' && overlayScroll) overlayScroll.scrollTop = commentDetailPrevScroll || 0; } catch (e) {}
+  if (commentDetailPrevScroll != null) {
+    try { if (typeof overlayScroll !== 'undefined' && overlayScroll) overlayScroll.scrollTop = commentDetailPrevScroll || 0; } catch (e) {}
+    commentDetailPrevScroll = null;
+  }
+}
+if (typeof videoEl !== 'undefined' && videoEl) {
+  videoEl.addEventListener('play', function () { if (commentDetailPinned) syncCommentDetailPinnedState(); });
+  videoEl.addEventListener('pause', function () { if (commentDetailPinned) syncCommentDetailPinnedState(); });
 }
 
 function closeCommentDetail(immediate) {
-  unpinVideoFromCommentDetail();
   if (!state.detailOpen) return false;
   state.detailOpen = false;
   if (detailBadgeObserver) detailBadgeObserver.disconnect();
   if (immediate) {
     commentDetail.classList.remove('show');
     commentDetail.hidden = true;
+    unpinVideoFromCommentDetail();
+    if (typeof updateCommentComposerBar === 'function') updateCommentComposerBar();
     return true;
   }
   commentDetail.classList.remove('show');
+  // 返回时立即恢复视频页作为滑出底层，避免透明置顶态露出首页推荐；详情保持在视频页上层滑出
+  var vo = document.getElementById('videoOverlay');
+  if (vo) {
+    vo.classList.remove('detail-pinned', 'detail-paused');
+    vo.classList.add('detail-closing');
+  }
+  if (commentDetailPrevScroll != null) {
+    try { if (typeof overlayScroll !== 'undefined' && overlayScroll) overlayScroll.scrollTop = commentDetailPrevScroll || 0; } catch (e) {}
+    commentDetailPrevScroll = null;
+  }
   setTimeout(function () {
-    if (!state.detailOpen) commentDetail.hidden = true;
+    if (!state.detailOpen) {
+      commentDetail.hidden = true;
+      unpinVideoFromCommentDetail();
+      if (typeof updateCommentComposerBar === 'function') updateCommentComposerBar();
+    }
   }, 300);
   return true;
 }
@@ -1178,6 +1221,7 @@ function openCommentDetail(rootRpid) {
   commentDetail.hidden = false;
   void commentDetail.offsetWidth;
   commentDetail.classList.add('show');
+  if (typeof updateCommentComposerBar === 'function') updateCommentComposerBar();
   pinVideoForCommentDetail();
   detailScroll.scrollTop = 0;
   detailRoot.innerHTML = '';
@@ -1363,6 +1407,7 @@ function sortCommentsForDisplay(list, treeMode) {
       return (Number(b.rpid) || 0) - (Number(a.rpid) || 0);
     });
   }
+  if (typeof activityPinnedFirstSort === 'function') activityPinnedFirstSort(list);
   return list;
 }
 /* 抓取当前视口顶部附近的根评论作为重排锚点，避免重排/重绘后阅读位置跳动 */
@@ -1615,7 +1660,8 @@ function applyRootPage(rec, page, aid, token, treeMode) {
     var total = cursor.all_count != null ? cursor.all_count : replies.length;
     commentCount.textContent = total > 0 ? ' ' + formatCount(total) : '';
     commentList.innerHTML = '';
-    if (!replies.length) {
+    var pinnedExist = typeof activityGetPinnedForAid === 'function' && activityGetPinnedForAid(aid).length > 0;
+    if (!replies.length && !pinnedExist) {
       var empty = document.createElement('div');
       empty.className = 'empty-tip';
       empty.textContent = '暂无评论';
@@ -1630,6 +1676,11 @@ function applyRootPage(rec, page, aid, token, treeMode) {
     state.commentSeen[id] = true;
     unique.push(r);
   });
+  if (page === 1 && typeof activityMergePinnedIntoList === 'function') {
+    activityMergePinnedIntoList(unique, aid);
+    unique.forEach(function (r) { if (r && r.rpid != null) state.commentSeen[String(r.rpid)] = true; });
+    if (typeof activityPinnedFirstSort === 'function') activityPinnedFirstSort(unique);
+  }
   if (!unique.length) {
     /* 后续页没有新评论（接口到底/重复页）：标记结束，避免停在底部反复请求同一页 */
     if (page > 1) state.commentCursor = Object.assign({}, cursor, { is_end: true });

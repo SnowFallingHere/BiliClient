@@ -15,6 +15,7 @@ function upEmptyVideos() {
 var upProfileState = {
   visible: false, mid: '', token: 0, isSelf: false, selfView: false,
   info: null, stat: null, relationAttr: 0, followed: false,
+  live: null,
   infoLoading: false, infoError: '', cache: null,
   tab: 'videos', order: 'pubdate', signExpanded: false,
   videos: { pubdate: upEmptyVideos(), click: upEmptyVideos() },
@@ -123,6 +124,46 @@ function upVideoCardHtml(it) {
 }
 function upCurrentVideoState() {
   return upProfileState.videos[upProfileState.order] || upEmptyVideos();
+}
+function upRenderLiveCapsule() {
+  var host = document.getElementById('upLiveCapsuleHost');
+  if (!host) return;
+  var live = upProfileState.live;
+  if (!live || !live.live || !live.roomid) {
+    host.hidden = true;
+    host.innerHTML = '';
+    return;
+  }
+  if (!host.firstChild) {
+    host.innerHTML = '<button type="button" class="up-live-capsule" id="upLiveCapsule" aria-label="正在直播，进入直播间">' +
+      '<span class="up-live-capsule-dot"></span><span>正在直播，进入直播间</span></button>';
+  }
+  host.hidden = false;
+}
+function upLoadLiveStatus(mid, token) {
+  if (typeof getUpLiveInfo !== 'function') return;
+  Promise.resolve(getUpLiveInfo(mid)).then(function (info) {
+    if (token !== upProfileState.token || !upProfileState.visible || upProfileState.mid !== String(mid)) return;
+    upProfileState.live = info && info.live ? info : null;
+    upRenderLiveCapsule();
+  }, function () {});
+}
+function upOpenLiveRoom() {
+  var st = upProfileState;
+  var live = st.live;
+  if (!live || !live.live || !live.roomid) return;
+  if (typeof openLiveRoom !== 'function') return;
+  var info = st.info || {};
+  openLiveRoom({
+    roomid: live.roomid,
+    title: live.title || '',
+    uname: info.name || '',
+    face: httpsUrl(info.face || ''),
+    uid: st.mid,
+    cover: live.cover || '',
+    online: live.online || 0,
+    area: live.area || ''
+  });
 }
 function upRenderHeader() {
   var host = document.getElementById('upHeaderHost');
@@ -517,6 +558,8 @@ function openUserProfilePage(mid, opts) {
   st.isSelf = upOwnMid() === mid;
   st.infoLoading = false;
   st.infoError = '';
+  st.live = null;
+  upRenderLiveCapsule();
   st.tab = 'videos';
   st.order = 'pubdate';
   st.signExpanded = false;
@@ -546,6 +589,7 @@ function openUserProfilePage(mid, opts) {
   } else if (!headerFresh) {
     fetchUpHeader(mid, token, true);
   }
+  upLoadLiveStatus(mid, token);
   var vst = st.videos[st.order];
   if (!vst.loaded) {
     loadUpVideos(mid, token, st.order, 1);
@@ -557,12 +601,21 @@ function closeUserProfilePage() {
   if (!userProfilePage || userProfilePage.hidden) return false;
   upProfileState.visible = false;
   upProfileState.token += 1;
+  upProfileState.live = null;
+  upRenderLiveCapsule();
   userProfilePage.hidden = true;
   userProfilePage.classList.remove('under-video');
   userProfilePage.classList.remove('above-detail');
   return true;
 }
 if (upBackBtn) upBackBtn.addEventListener('click', function () { closeUserProfilePage(); });
+var upPageHeaderEl = userProfilePage ? userProfilePage.querySelector('.up-page-header') : null;
+if (upPageHeaderEl) upPageHeaderEl.addEventListener('click', function (e) {
+  var cap = e.target && e.target.closest ? e.target.closest('#upLiveCapsule') : null;
+  if (!cap) return;
+  e.stopPropagation();
+  upOpenLiveRoom();
+});
 if (upBodyEl) {
   upBodyEl.addEventListener('click', function (e) {
     var t = e.target && e.target.closest ? e.target : null;

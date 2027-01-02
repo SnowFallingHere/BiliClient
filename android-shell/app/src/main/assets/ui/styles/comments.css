@@ -238,6 +238,15 @@
   .video-overlay.detail-pinned .vp-plugin-entries,
   .video-overlay.detail-pinned .vp-mini-bar,
   .video-overlay.detail-pinned .vp-float-comments { display: none !important; }
+  /* 暂停时在评论详情里最小化为「返回视频」小栏，给评论区让出空间 */
+  .video-overlay.detail-pinned.detail-paused .vp-player {
+    height: 44px; background: var(--surface); pointer-events: auto;
+  }
+  .video-overlay.detail-pinned.detail-paused .vp-player-inner,
+  .video-overlay.detail-pinned.detail-paused .dm-bar { display: none !important; }
+  .video-overlay.detail-pinned.detail-paused .vp-mini-bar {
+    display: flex !important; opacity: 1; visibility: visible; pointer-events: auto;
+  }
   .detail-header {
     flex-shrink: 0; height: 48px;
     display: flex; align-items: center; gap: 8px;
@@ -260,4 +269,150 @@
   .detail-root .comment-item { padding: 12px 0 10px; }
   .detail-replies { background: var(--surface); padding: 8px 14px 0; }
   .detail-end-tip { padding: 16px 0 24px; text-align: center; font-size: 12px; color: var(--sub); letter-spacing: 1px; }
+  /* 我的评论置顶标识 */
+  .my-pin-badge {
+    display: inline-flex; align-items: center; height: 17px; padding: 0 6px;
+    border-radius: 6px; font-size: 10px; font-weight: 600;
+    color: var(--accent); background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+    flex-shrink: 0;
+  }
+  /* 消息追溯定位：标红目标回复/评论文本栏 */
+  .comment-text.trace-highlight-text {
+    background: color-mix(in srgb, #ff3b30 13%, transparent);
+    border-left: 3px solid #ff3b30;
+    padding-left: 8px;
+    border-radius: 4px;
+  }
+
+  /* ---------------- 评论区发表评论入口（覆盖式，下滑收起 / 停顿展开） ---------------- */
+  .comment-composer-bar {
+    position: fixed; left: 12px; right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    z-index: 106;
+    display: flex;
+    transform: translateY(0);
+    opacity: 1;
+    transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.2s ease;
+  }
+  .comment-composer-bar[hidden] { display: none; }
+  .comment-composer-bar.collapsed {
+    transform: translateY(calc(100% + 24px));
+    opacity: 0;
+    pointer-events: none;
+  }
+  .comment-composer-trigger {
+    flex: 1; min-width: 0;
+    display: flex; align-items: center; gap: 8px;
+    height: 44px; padding: 0 7px 0 14px;
+    border-radius: 22px;
+    border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    color: var(--sub);
+    box-shadow: var(--card-shadow);
+    text-align: left;
+  }
+  .comment-composer-trigger:active { opacity: 0.78; }
+  .comment-composer-trigger svg { flex-shrink: 0; color: var(--sub); }
+  .cc-placeholder {
+    flex: 1; min-width: 0;
+    font-size: 13px; color: var(--sub);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .cc-action {
+    flex-shrink: 0; height: 30px; padding: 0 12px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 15px;
+    background: var(--accent); color: var(--accent-contrast);
+    font-size: 12px; font-weight: 600;
+  }
+  /* 留给悬浮评论栏的底部空间，避免最后一条被遮住 */
+  .video-overlay .comment-list { padding-bottom: 78px; }
+  .detail-replies { padding-bottom: 78px; }
+  .flow-comment-scroll .comment-list { padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
+
+  /* 发表评论编辑面板 */
+  #commentComposeMask { z-index: 340; }
+  .comment-compose-sheet {
+    display: flex; flex-direction: column;
+    max-height: 88vh;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .comment-compose-input { min-height: 86px; max-height: 34vh; resize: none; }
+  .comment-compose-images {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin-top: 8px;
+  }
+  .comment-compose-images[hidden] { display: none; }
+  .cc-image-item {
+    position: relative; width: 68px; height: 68px;
+    border-radius: 10px; overflow: hidden;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .cc-image-item img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .cc-image-remove {
+    position: absolute; right: 3px; top: 3px;
+    width: 20px; height: 20px; padding: 0;
+    border: none; border-radius: 50%;
+    background: rgba(0, 0, 0, 0.58); color: #fff;
+    font-size: 13px; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .comment-compose-foot {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 8px; flex-wrap: wrap;
+  }
+  .comment-compose-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .cc-tool-btn {
+    height: 30px; padding: 0 10px;
+    border: 1px solid var(--border); border-radius: 9px;
+    background: var(--surface-2); color: var(--text-2);
+    font-size: 12px;
+  }
+  .cc-tool-btn.active {
+    color: var(--accent); background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .cc-tool-btn:disabled { opacity: 0.55; }
+  .comment-compose-foot .reply-sheet-tip { flex: 1; min-width: 80px; }
+  .comment-emoji-panel {
+    margin-top: 8px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .comment-emoji-panel[hidden] { display: none; }
+  .comment-emoji-tabs {
+    display: flex; gap: 3px;
+    padding: 6px 8px;
+    overflow-x: auto; overflow-y: hidden;
+    border-bottom: 1px solid var(--border);
+    scrollbar-width: none;
+  }
+  .comment-emoji-tabs::-webkit-scrollbar { display: none; }
+  .comment-emoji-tab {
+    flex-shrink: 0; height: 26px; padding: 0 9px;
+    border: none; border-radius: 8px;
+    background: transparent; color: var(--sub);
+    font-size: 11.5px; white-space: nowrap;
+  }
+  .comment-emoji-tab.active { background: var(--surface); color: var(--text); font-weight: 600; }
+  .comment-emoji-grid {
+    display: flex; flex-wrap: wrap; gap: 4px;
+    padding: 8px;
+    max-height: 176px; overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .comment-emoji-item {
+    width: 40px; height: 40px; padding: 3px;
+    border: none; border-radius: 8px;
+    background: transparent;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .comment-emoji-item:active { background: var(--surface); }
+  .comment-emoji-item img { max-width: 34px; max-height: 34px; object-fit: contain; display: block; }
+  .comment-emoji-empty { width: 100%; padding: 12px 4px; font-size: 12px; color: var(--sub); text-align: center; }
 

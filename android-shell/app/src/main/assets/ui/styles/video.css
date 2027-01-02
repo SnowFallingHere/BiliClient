@@ -5,6 +5,7 @@
     z-index: 100;
     background: var(--bg);
     overflow: hidden;
+    --vp-player-h: calc(100vw * 9 / 16);
     will-change: transform, opacity;
   }
   .video-overlay[hidden] { display: none; }
@@ -22,7 +23,7 @@
     position: sticky; top: 0; z-index: 10;
     width: 100%; background: #000;
     overflow: hidden;
-    height: calc(100vw * 9 / 16);
+    height: var(--vp-player-h);
     transition: none;
   }
   .vp-content { position: relative; z-index: 1; }
@@ -205,6 +206,8 @@
   }
   .vp-ctrl-bottom .vp-icon-btn { width: 34px; height: 34px; }
   .vp-ctrl-bottom .vp-icon-btn svg { width: 18px; height: 18px; }
+  /* 最大化旁：流视频切换按钮（模仿最大化断口图标，瘦长横向长方形） */
+  .vp-ctrl-bottom .vp-flow-btn { margin-right: 2px; }
   /* 进度条：仅比时间显示略高一点，可触控高度 15px。
      填充进度改由独立 .vp-seek-fill 的 transform: scaleX 更新（合成器友好，无逐帧轨道重绘），
      range 轨道只保留静态未填充底色。 */
@@ -282,7 +285,7 @@
   /* 收起小栏：不再过渡 height（避免每帧重排），改为玩家盒子高度不变、负 margin 让内容上移，
      内容位移由 #vpContent 的 transform 做合成层动画，视频缩小/淡出仍由 inner 的 transform 完成 */
   .vp-player.vp-mini {
-    margin-bottom: calc(44px - 100vw * 9 / 16);
+    margin-bottom: calc(44px - var(--vp-player-h));
     background: transparent;
     pointer-events: none;
   }
@@ -435,10 +438,18 @@
   .vp-tag-toggle[aria-expanded="true"] .tag-arrow { transform: rotate(90deg); }
 
   .vp-tabs {
-    position: relative; display: flex;
+    position: sticky;
+    top: var(--vp-player-h);
+    z-index: 9;
+    display: flex;
     background: var(--surface); margin-top: 0;
-    box-shadow: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   }
+  .video-overlay.is-playing .vp-tabs,
+  .video-overlay.detail-closing .vp-tabs {
+    top: calc(var(--vp-player-h) + var(--vp-dm-bar-h, 53px));
+  }
+  .video-overlay.vp-mini-mode .vp-tabs { top: 44px; }
   .vp-tab {
     flex: 1; height: 44px;
     border: none; background: transparent;
@@ -737,6 +748,8 @@
   }
   .live-room-overlay[hidden] { display: none; }
   .live-room-overlay.show { transform: translateY(0); }
+  /* 从搜索页 / 个人主页打开直播间时需盖过对应全屏层（主页最高 320） */
+  .live-room-overlay.above-page { z-index: 325; }
   .lr-scroll { height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
   .lr-player { position: sticky; top: 0; z-index: 10; width: 100%; flex-shrink: 0; background: #000; }
   .lr-player-inner { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; overflow: hidden; }
@@ -772,9 +785,10 @@
     border-bottom: 1px solid var(--border);
   }
   /* 视频播放中上滑评论区时，弹幕栏固定在播放器下方，不随评论区滚走 */
-  .video-overlay.is-playing .dm-bar {
+  .video-overlay.is-playing .dm-bar,
+  .video-overlay.detail-closing .dm-bar {
     position: sticky;
-    top: calc(100vw * 9 / 16);
+    top: var(--vp-player-h);
     z-index: 8;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
   }

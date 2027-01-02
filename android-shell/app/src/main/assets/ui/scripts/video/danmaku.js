@@ -361,7 +361,13 @@ dmSendBtn.addEventListener('click', sendVideoDanmaku);
 dmInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); sendVideoDanmaku(); } });
 
 tabRelatedBtn.addEventListener('click', function () { setTab('related'); });
-tabCommentsBtn.addEventListener('click', function () { setTab('comments'); });
+tabCommentsBtn.addEventListener('click', function () {
+  var already = currentVpTab === 'comments';
+  setTab('comments');
+  if (already && overlayScroll) {
+    try { overlayScroll.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { overlayScroll.scrollTop = 0; }
+  }
+});
 if (tabCollectionBtn) tabCollectionBtn.addEventListener('click', function () { setTab('collection'); });
 vpBack.addEventListener('click', function () {
   if (vpPlayerWrap.classList.contains('vp-fullscreen')) { setFullscreen(false); return; }

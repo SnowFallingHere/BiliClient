@@ -350,6 +350,12 @@ navBtns.forEach(function (btn) {
 navSyncLiquid();
 window.addEventListener('resize', navSyncLiquid);
 avatarBtn.addEventListener('click', function () { switchTab('profile'); });
+var topMsgBtn = document.getElementById('topMsgBtn');
+if (topMsgBtn) {
+  topMsgBtn.addEventListener('click', function () {
+    if (typeof openMsgPage === 'function') openMsgPage();
+  });
+}
 
 // 双击左上角品牌标题切换黑夜模式
 var lastBrandTap = 0;

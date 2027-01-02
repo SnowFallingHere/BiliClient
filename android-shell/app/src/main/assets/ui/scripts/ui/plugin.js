@@ -742,8 +742,55 @@ function syncMaterialParamInputs() {
     if (em) em.textContent = String(p[k]);
   });
 }
+var SETTINGS_FOLDERS_KEY = 'bili_settings_folders_v1';
+function settingsFoldersState() {
+  try {
+    var raw = JSON.parse(localStorage.getItem(SETTINGS_FOLDERS_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch (e) { return {}; }
+}
+function settingsFolderOpen(id) {
+  var st = settingsFoldersState();
+  if (Object.prototype.hasOwnProperty.call(st, id)) return !!st[id];
+  return id === 'account';
+}
+function settingsFolderSetOpen(id, open) {
+  var st = settingsFoldersState();
+  st[id] = !!open;
+  try { localStorage.setItem(SETTINGS_FOLDERS_KEY, JSON.stringify(st)); } catch (e) {}
+}
+function settingsFolderHtml(id, title, desc, body) {
+  var open = settingsFolderOpen(id);
+  return '<section class="settings-folder' + (open ? ' open' : '') + '" data-settings-folder="' + id + '">' +
+    '<button type="button" class="settings-folder-head" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+      '<span class="settings-folder-head-main">' +
+        '<span class="settings-folder-title">' + esc(title) + '</span>' +
+        '<span class="settings-folder-desc">' + esc(desc || '') + '</span>' +
+      '</span>' +
+      '<span class="settings-folder-arrow" aria-hidden="true">›</span>' +
+    '</button>' +
+    '<div class="settings-folder-body"><div class="settings-card">' + body + '</div></div>' +
+  '</section>';
+}
 function settingsCardHtml() {
-  return '<div class="settings-card">' +
+  var loggedIn = !!(typeof state !== 'undefined' && state.userInfo);
+  var accountBody;
+  if (loggedIn) {
+    var u = state.userInfo;
+    accountBody =
+      '<div class="setting-row">' +
+        '<div class="setting-label">当前账号</div>' +
+        '<div class="setting-tip" id="accountCurrentInfo" style="margin-top:4px">' + esc(u.uname || '') + (u.mid ? ' · UID ' + esc(String(u.mid)) : '') + '</div>' +
+      '</div>';
+  } else {
+    accountBody =
+      '<div class="setting-row">' +
+        '<button type="button" class="profile-action primary" id="accountLoginBtn" style="width:100%">手机号验证码 / 扫码登录</button>' +
+        '<div class="setting-tip">手机号验证码登录直接调用 B站官方接口；如遇风控可改用扫码登录</div>' +
+      '</div>';
+  }
+
+  var interactBody =
     '<div class="setting-row">' +
       '<div class="setting-label">评论排序（二选一）</div>' +
       '<div class="segmented" id="commentOrderSetting">' +
@@ -751,24 +798,40 @@ function settingsCardHtml() {
         '<button class="seg-btn" data-order="tree">关联顺序优先</button>' +
       '</div>' +
     '</div>' +
-    '<div class="settings-subtitle">通用</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
-      '<div class="setting-label">语言（全局界面文字）</div>' +
-      settingsSegHtml('language', settings.language || 'zh', [['zh', '中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어']]) +
+    '<div class="setting-row" style="margin-top:12px">' +
+      '<div class="setting-label">置顶我发布的评论（持久化记录 BV）</div>' +
+      settingsSegHtml('pinOwnComments', settings.pinOwnComments === 'off' ? 'off' : 'on', [['on', '开启'], ['off', '关闭']]) +
+      '<div class="setting-label" style="margin-top:2px">检测我的评论/回复的新回复与点赞</div>' +
+      settingsSegHtml('notifyOwnActivity', settings.notifyOwnActivity === 'off' ? 'off' : 'on', [['on', '开启'], ['off', '关闭']]) +
+      '<div class="setting-label" style="margin-top:2px">检测关注 UP 主更新视频与开播</div>' +
+      settingsSegHtml('notifyFollowUpdates', settings.notifyFollowUpdates === 'off' ? 'off' : 'on', [['on', '开启'], ['off', '关闭']]) +
     '</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
-      '<div class="setting-label">个人主页 UID（隐藏后不在主页显示）</div>' +
-      settingsSegHtml('hideUid', settings.hideUid === 'on' ? 'on' : 'off', [['off', '显示'], ['on', '隐藏']]) +
+    '<div class="setting-row" style="margin-top:12px">' +
+      '<div class="setting-label">消息已读后不再高亮铃铛</div>' +
+      settingsSegHtml('msgReadNoHighlight', settings.msgReadNoHighlight === 'off' ? 'off' : 'on', [['on', '开启'], ['off', '关闭']]) +
+      '<div class="setting-label" style="margin-top:2px">进入消息分栏自动标为已读</div>' +
+      settingsSegHtml('msgAutoReadTab', settings.msgAutoReadTab === 'off' ? 'off' : 'on', [['on', '开启'], ['off', '关闭']]) +
+    '</div>';
+
+  var appearanceBody =
+    '<div class="setting-row">' +
+      '<div class="setting-label">主题（更多主题）</div>' +
+      settingsSegHtml('theme', settings.theme || 'light', [['light', '浅色'], ['dark', '深色'], ['bluewhite', '蓝白'], ['deepblue', '深蓝'], ['matcha', '抹茶']]) +
     '</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
-      '<div class="setting-label">储存空间</div>' +
-      '<div class="storage-row"><span id="storageUsageText">计算中…</span><button type="button" id="storageRefreshBtn">刷新</button><button type="button" id="storageClearBtn">清理缓存</button></div>' +
+    '<div class="setting-row" style="margin-top:12px">' +
+      '<div class="setting-label">昵称美化</div>' +
+      settingsSegHtml('nickEffect', settings.nickEffect || 'off', [['off', '关闭'], ['rainbow', '彩虹流光'], ['mono', '单色流光'], ['glow', '荧光脉动']]) +
+      '<div class="setting-range-row"><span>颜色</span><input type="color" id="nickColorInput" value="' + esc(settings.nickColor || '#FF69B4') + '"><span>速度</span><input type="range" id="nickSpeedInput" min="1" max="10" step="1" value="' + esc(settings.nickSpeed || 5) + '"><em id="nickSpeedVal">' + esc(settings.nickSpeed || 5) + '</em></div>' +
     '</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
-      '<div class="setting-label">媒体代理状态（调试）</div>' +
-      '<div class="setting-tip" id="mediaProxyStatsText">暂无数据</div>' +
+    '<div class="setting-row" style="margin-top:12px">' +
+      '<div class="setting-label">自定义昵称布局（仅客户端显示，不改动官方昵称）</div>' +
+      '<div class="nick-setting-row">' +
+        '<span class="nick-setting-state" id="nickLayoutState">已关闭</span>' +
+        '<button type="button" class="nick-setting-btn" id="nickLayoutToggleBtn">启用</button>' +
+        '<button type="button" class="nick-setting-btn primary" id="nickLayoutEditBtn">编辑布局</button>' +
+      '</div>' +
     '</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
+    '<div class="setting-row" style="margin-top:12px">' +
       '<div class="setting-label">开屏图片替换</div>' +
       '<div class="splash-setting-row">' +
         '<div id="splashPreviewBox" class="splash-preview-box"><img id="splashPreview" class="splash-preview" alt=""><div id="splashPreviewMask" class="splash-preview-mask" aria-hidden="true"></div><div id="splashPreviewLogo" class="splash-preview-logo">哔哩哔哩</div></div>' +
@@ -792,52 +855,80 @@ function settingsCardHtml() {
         settingsSegHtml('splashExit', settings.splashExit || 'fade', [['none', '直接消失'], ['fade', '渐隐'], ['up', '向上飞走'], ['down', '向下飞走']]) +
       '</div>' +
       '<div class="setting-tip">预览框按当前手机屏幕比例模拟真实显示效果；拖动图片调整显示范围，拖动 LOGO 调整 LOGO 位置；下次启动生效</div>' +
-    '</div>' +
-    '<div class="settings-subtitle">外观与实验</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
-      '<div class="setting-label">主题（更多主题）</div>' +
-      settingsSegHtml('theme', settings.theme || 'light', [['light', '浅色'], ['dark', '深色'], ['bluewhite', '蓝白'], ['deepblue', '深蓝'], ['matcha', '抹茶']]) +
-    '</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
+    '</div>';
+
+  var materialBody =
+    '<div class="setting-row">' +
       '<div class="setting-label">视频氛围光（全局：视频帧模糊背景 + 半透明磨砂）</div>' +
       settingsSegHtml('ambient', settings.ambient === 'off' ? 'off' : 'on', [['off', '无'], ['on', '全局']]) +
       '<div class="setting-label" style="margin-top:2px">氛围光刷新帧率（仅播放中抽帧，性能可调）</div>' +
       settingsSegHtml('ambientFps', String(settings.ambientFps || 10), [['10', '10 帧'], ['25', '25 帧'], ['32', '32 帧']]) +
     '</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
+    '<div class="setting-row" style="margin-top:12px">' +
       '<div class="setting-label">全局材质（毛玻璃 / 亚克力 / 云母）</div>' +
       settingsSegHtml('glassMaterial', settings.glassMaterial || 'acrylic', [['glass', '毛玻璃'], ['acrylic', '亚克力'], ['mica', '云母']]) +
       '<div class="setting-label" style="margin-top:2px">性能档位（off 关闭动态质感 / light 轻量 / full 全量）</div>' +
       settingsSegHtml('glass', settings.glass || 'off', [['off', '关闭'], ['light', '轻量'], ['full', '全局']]) +
       '<div class="setting-label" style="margin-top:6px">材质参数（每种材质独立保存）</div>' +
       materialParamHtml() +
+    '</div>';
+
+  var backgroundBody =
+    '<div class="setting-row" id="pageBgSettings">' + pageBgRowsHtml() + '</div>';
+
+  var generalBody =
+    '<div class="setting-row">' +
+      '<div class="setting-label">语言（全局界面文字）</div>' +
+      settingsSegHtml('language', settings.language || 'zh', [['zh', '中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어']]) +
     '</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
-      '<div class="setting-label">昵称美化</div>' +
-      settingsSegHtml('nickEffect', settings.nickEffect || 'off', [['off', '关闭'], ['rainbow', '彩虹流光'], ['mono', '单色流光'], ['glow', '荧光脉动']]) +
-      '<div class="setting-range-row"><span>颜色</span><input type="color" id="nickColorInput" value="' + esc(settings.nickColor || '#FF69B4') + '"><span>速度</span><input type="range" id="nickSpeedInput" min="1" max="10" step="1" value="' + esc(settings.nickSpeed || 5) + '"><em id="nickSpeedVal">' + esc(settings.nickSpeed || 5) + '</em></div>' +
+    '<div class="setting-row" style="margin-top:12px">' +
+      '<div class="setting-label">个人主页 UID（隐藏后不在主页显示）</div>' +
+      settingsSegHtml('hideUid', settings.hideUid === 'on' ? 'on' : 'off', [['off', '显示'], ['on', '隐藏']]) +
     '</div>' +
-    '<div class="setting-row" style="margin-top:10px">' +
-      '<div class="setting-label">自定义昵称布局（仅客户端显示，不改动官方昵称）</div>' +
-      '<div class="nick-setting-row">' +
-        '<span class="nick-setting-state" id="nickLayoutState">已关闭</span>' +
-        '<button type="button" class="nick-setting-btn" id="nickLayoutToggleBtn">启用</button>' +
-        '<button type="button" class="nick-setting-btn primary" id="nickLayoutEditBtn">编辑布局</button>' +
-      '</div>' +
+    '<div class="setting-row" style="margin-top:12px">' +
+      '<div class="setting-label">储存空间</div>' +
+      '<div class="storage-row"><span id="storageUsageText">计算中…</span><button type="button" id="storageRefreshBtn">刷新</button><button type="button" id="storageClearBtn">清理缓存</button></div>' +
     '</div>' +
-    '<div class="settings-subtitle">按页面背景（支持静态图 / GIF）</div>' +
-    '<div class="setting-row" id="pageBgSettings" style="margin-top:4px">' + pageBgRowsHtml() + '</div>' +
-    '<div class="settings-subtitle">插件</div>' +
-    '<div class="setting-row" id="pluginSettings" style="margin-top:4px">' + pluginRowsHtml() + '</div>' +
+    '<div class="setting-row" style="margin-top:12px">' +
+      '<div class="setting-label">媒体代理状态（调试）</div>' +
+      '<div class="setting-tip" id="mediaProxyStatsText">暂无数据</div>' +
+    '</div>';
+
+  var pluginBody =
+    '<div class="setting-row" id="pluginSettings">' + pluginRowsHtml() + '</div>' +
     '<div class="nick-setting-row" style="margin-top:6px"><button type="button" class="nick-setting-btn" id="pluginRefreshBtn">刷新插件</button></div>' +
-    '<div class="setting-tip">安装包不内置插件：把 .js 插件放到 /Android/data/com.example.biliclient/files/plugins/（可用 adb push）后点刷新</div>' +
-    '<div class="settings-subtitle">账号</div>' +
-    '<div class="setting-row" style="margin-top:4px">' +
-      '<button type="button" class="profile-action" id="accountBtn" style="width:100%">账号管理 · 退出登录</button>' +
-    '</div>' +
-  '</div>';
+    '<div class="setting-tip">安装包不内置插件：把 .js 插件放到 /Android/data/com.example.biliclient/files/plugins/（可用 adb push）后点刷新</div>';
+
+  var aboutBody = (typeof updateSettingsSectionHtml === 'function' ? updateSettingsSectionHtml() : '<div class="setting-tip">暂无更新信息</div>');
+
+  var logoutHtml = loggedIn
+    ? '<div class="settings-logout-wrap">' +
+        '<button type="button" class="settings-logout-btn" id="settingsLogoutBtn">退出登录</button>' +
+      '</div>'
+    : '';
+
+  return settingsFolderHtml('account', '账号与登录', loggedIn ? '当前登录账号' : '手机号验证码 / 扫码登录', accountBody) +
+    settingsFolderHtml('interact', '互动与消息', '评论排序、置顶、评论与关注动态检测', interactBody) +
+    settingsFolderHtml('appearance', '外观与主题', '主题、昵称美化、自定义布局、开屏图', appearanceBody) +
+    settingsFolderHtml('material', '材质与氛围光', '氛围光帧率、毛玻璃 / 亚克力 / 云母参数', materialBody) +
+    settingsFolderHtml('background', '页面背景', '首页 / 直播 / 个人 / 搜索页独立背景', backgroundBody) +
+    settingsFolderHtml('general', '通用与存储', '语言、UID 隐藏、缓存与媒体代理', generalBody) +
+    settingsFolderHtml('plugins', '插件', '外置插件管理与刷新', pluginBody) +
+    settingsFolderHtml('about', '关于与更新', '版本信息、蓝奏云更新检测', aboutBody) +
+    logoutHtml;
 }
 function bindSettings() {
+  Array.prototype.forEach.call(document.querySelectorAll('.settings-folder-head'), function (head) {
+    head.addEventListener('click', function () {
+      var folder = head.closest ? head.closest('.settings-folder') : null;
+      if (!folder) return;
+      var id = folder.getAttribute('data-settings-folder') || '';
+      var open = !folder.classList.contains('open');
+      folder.classList.toggle('open', open);
+      head.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (id) settingsFolderSetOpen(id, open);
+    });
+  });
   var seg = document.getElementById('commentOrderSetting');
   if (seg) {
     Array.prototype.forEach.call(seg.querySelectorAll('.seg-btn'), function (btn) {
@@ -883,6 +974,7 @@ function bindSettings() {
         if (key === 'glassMaterial' || key === 'glass') {
           syncMaterialParamInputs();
         }
+        if (typeof onActivitySettingChanged === 'function') onActivitySettingChanged(key);
       });
     });
   });
@@ -928,10 +1020,16 @@ function bindSettings() {
       showToast('已恢复 ' + ({ glass: '毛玻璃', acrylic: '亚克力', mica: '云母' }[settings.glassMaterial] || '材质') + '默认参数');
     });
   }
-  var accountBtn = document.getElementById('accountBtn');
-  if (accountBtn) {
-    accountBtn.addEventListener('click', function () {
-      if (window.AndroidBridge && window.AndroidBridge.openAccount) window.AndroidBridge.openAccount();
+  var accountLoginBtn = document.getElementById('accountLoginBtn');
+  if (accountLoginBtn) {
+    accountLoginBtn.addEventListener('click', function () {
+      if (window.AndroidBridge && window.AndroidBridge.openLogin) window.AndroidBridge.openLogin();
+    });
+  }
+  var settingsLogoutBtn = document.getElementById('settingsLogoutBtn');
+  if (settingsLogoutBtn) {
+    settingsLogoutBtn.addEventListener('click', function () {
+      if (window.AndroidBridge && window.AndroidBridge.requestLogout) window.AndroidBridge.requestLogout();
     });
   }
   Array.prototype.forEach.call(document.querySelectorAll('[data-bg-edit]'), function (btn) {
@@ -1205,6 +1303,7 @@ function openSettingsPage() {
   settingsPageEl.hidden = false;
   if (settingsScrollEl) settingsScrollEl.scrollTop = 0;
   refreshMediaProxyStatsUI();
+  if (typeof updateRenderUI === 'function') updateRenderUI();
 }
 function closeSettingsPage() {
   if (!settingsPageEl || settingsPageEl.hidden) return false;

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #1e1e26; color: #ffffff; overflow: hidden;
+    font-family: -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #tip {
+    position: absolute; left: 0; right: 0; top: 50%;
+    transform: translateY(-50%);
+    text-align: center; font-size: 14px; color: #9aa0a6;
+    padding: 0 28px; line-height: 1.7;
+  }
+</style>
+</head>
+<body>
+<div id="tip">正在加载安全验证…</div>
+<script src="https://static.geetest.com/static/tools/gt.js"></script>
+<script>
+(function () {
+  var params = __CAPTCHA_PARAMS__;
+  var finished = false;
+  var tipEl = document.getElementById('tip');
+
+  function notify(kind, payload) {
+    try { window.BiliCaptchaBridge.onEvent(kind, JSON.stringify(payload || {})); } catch (e) {}
+  }
+  function fail(msg) {
+    if (finished) return;
+    finished = true;
+    if (tipEl) tipEl.textContent = msg || '安全验证加载失败';
+    notify('error', { message: msg || '安全验证加载失败' });
+  }
+
+  if (!window.initGeetest) {
+    fail('安全验证组件加载失败，请检查网络后重试');
+    return;
+  }
+  try {
+    initGeetest({
+      gt: params.gt,
+      challenge: params.challenge,
+      offline: false,
+      new_captcha: true,
+      https: true,
+      product: 'bind',
+      lang: 'zh-cn',
+      width: '100%'
+    }, function (captchaObj) {
+      captchaObj.onReady(function () {
+        if (tipEl) tipEl.style.display = 'none';
+        captchaObj.verify();
+      });
+      captchaObj.onSuccess(function () {
+        var r = captchaObj.getValidate();
+        if (!r) return;
+        finished = true;
+        notify('success', {
+          challenge: r.geetest_challenge,
+          validate: r.geetest_validate,
+          seccode: r.geetest_seccode
+        });
+      });
+      captchaObj.onError(function (err) {
+        fail((err && (err.msg || err.message)) || '安全验证异常');
+      });
+      captchaObj.onClose(function () {
+        if (finished) return;
+        finished = true;
+        notify('close', {});
+      });
+    });
+  } catch (e) {
+    fail('安全验证初始化失败');
+  }
+})();
+</script>
+</body>
+</html>

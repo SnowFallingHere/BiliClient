@@ -23,6 +23,107 @@ function destroyLiveHls() {
   }
 }
 
+/* ============ UP 主直播状态查询（仅按需查询，带内存缓存与低并发队列） ============ */
+var UP_LIVE_TTL = 5 * 60 * 1000;
+var UP_LIVE_FAIL_TTL = 45 * 1000;
+var UP_LIVE_CONCURRENCY = 2;
+var upLiveCache = {};
+var upLivePending = {};
+var upLiveQueue = [];
+var upLiveActive = 0;
+function upLiveCacheFresh(entry) {
+  if (!entry) return false;
+  return Date.now() - entry.ts < (entry.ok ? UP_LIVE_TTL : UP_LIVE_FAIL_TTL);
+}
+function pumpUpLiveQueue() {
+  while (upLiveActive < UP_LIVE_CONCURRENCY && upLiveQueue.length) {
+    (function (job) {
+      upLiveActive++;
+      apiGet('https://api.live.bilibili.com/room/v1/Room/getRoomInfoOld', { mid: job.mid }, { timeoutMs: 8000 }).then(function (d) {
+        var live = !!(d && Number(d.liveStatus) === 1 && Number(d.roomid) > 0);
+        var info = {
+          live: live,
+          roomid: Number(d && d.roomid) || 0,
+          title: (d && d.title) || '',
+          cover: httpsUrl((d && d.cover) || ''),
+          online: Number(d && d.online) || 0,
+          area: ''
+        };
+        upLiveCache[job.mid] = { ts: Date.now(), ok: true, data: info };
+        job.resolve(info);
+      }, function () {
+        upLiveCache[job.mid] = { ts: Date.now(), ok: false, data: null };
+        job.resolve(null);
+      }).then(function () {
+        upLiveActive--;
+        delete upLivePending[job.mid];
+        pumpUpLiveQueue();
+      });
+    })(upLiveQueue.shift());
+  }
+}
+function getUpLiveInfo(mid, force) {
+  mid = String(mid == null ? '' : mid).trim();
+  if (!/^\d+$/.test(mid)) return Promise.resolve(null);
+  var cached = upLiveCache[mid];
+  if (!force && upLiveCacheFresh(cached)) return Promise.resolve(cached.data);
+  if (upLivePending[mid]) return upLivePending[mid];
+  var p = new Promise(function (resolve) {
+    upLiveQueue.push({ mid: mid, resolve: resolve });
+    pumpUpLiveQueue();
+  });
+  upLivePending[mid] = p;
+  return p;
+}
+/* 视频卡片红点：仅对进入视口的卡片查询直播状态 */
+var cardLiveObserver = null;
+function applyCardLiveDot(el, info) {
+  if (!el) return;
+  var dot = el.querySelector('.up-live-dot');
+  if (!dot) return;
+  if (info && info.live) dot.hidden = false;
+}
+function ensureCardLiveObserver() {
+  if (cardLiveObserver) return cardLiveObserver;
+  if (typeof IntersectionObserver !== 'function') return null;
+  cardLiveObserver = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (!entry.isIntersecting) return;
+      var el = entry.target;
+      cardLiveObserver.unobserve(el);
+      var mid = el.__upLiveMid;
+      if (!mid) return;
+      getUpLiveInfo(mid).then(function (info) {
+        if (info && info.live) applyCardLiveDot(el, info);
+      });
+    });
+  }, { rootMargin: '80px 0px', threshold: 0.05 });
+  return cardLiveObserver;
+}
+function observeCardLiveDot(el, mid) {
+  if (!el) return;
+  mid = String(mid == null ? '' : mid).trim();
+  if (!/^\d+$/.test(mid)) return;
+  el.__upLiveMid = mid;
+  var cached = upLiveCache[mid];
+  if (upLiveCacheFresh(cached) && cached.ok) {
+    applyCardLiveDot(el, cached.data);
+    return;
+  }
+  if (typeof IntersectionObserver !== 'function') {
+    getUpLiveInfo(mid).then(function (info) { applyCardLiveDot(el, info); });
+    return;
+  }
+  var obs = ensureCardLiveObserver();
+  if (obs) obs.observe(el);
+}
+function resetCardLiveObserver() {
+  if (cardLiveObserver) {
+    try { cardLiveObserver.disconnect(); } catch (e) {}
+    cardLiveObserver = null;
+  }
+}
+
 function setLrMask(text, withSpinner) {
   lrMask.innerHTML = '';
   if (withSpinner) lrMask.appendChild(makeSpinner());
@@ -130,17 +231,20 @@ function openLiveRoom(room) {
   state.currentRoom = room;
   updateBottomNav();
   lrScroll.scrollTop = 0;
-  lrTitle.textContent = room.title;
+  lrTitle.textContent = room.title || '';
   lrMeta.innerHTML =
-    '<span class="up">' + esc(room.uname) + '</span>' +
-    '<span>' + esc(room.area) + '</span>' +
-    '<span>● ' + esc(formatCount(room.online)) + '</span>';
-  lrCover.src = room.cover;
+    (room.uname ? '<span class="up">' + esc(room.uname) + '</span>' : '') +
+    (room.area ? '<span>' + esc(room.area) + '</span>' : '') +
+    (room.online ? '<span>● ' + esc(formatCount(room.online)) + '</span>' : '');
+  lrCover.src = room.cover || '';
   lrCover.style.display = 'block';
   destroyLiveHls();
   lrVideo.classList.remove('vp-video-ready');
   try { lrVideo.pause(); lrVideo.removeAttribute('src'); lrVideo.load(); } catch (e) {}
   setLrMask('直播连接中…', true);
+  var above = (typeof searchState !== 'undefined' && searchState.visible) ||
+    (typeof upProfileState !== 'undefined' && upProfileState.visible);
+  liveRoomOverlay.classList.toggle('above-page', !!above);
   liveRoomOverlay.hidden = false;
   void liveRoomOverlay.offsetWidth;
   liveRoomOverlay.classList.add('show');
@@ -163,7 +267,10 @@ function closeLiveRoom() {
   hideLrMask();
   liveRoomOverlay.classList.remove('show');
   setTimeout(function () {
-    if (!state.liveRoomOpen) liveRoomOverlay.hidden = true;
+    if (!state.liveRoomOpen) {
+      liveRoomOverlay.hidden = true;
+      liveRoomOverlay.classList.remove('above-page');
+    }
   }, 340);
   updateBottomNav();
   return true;

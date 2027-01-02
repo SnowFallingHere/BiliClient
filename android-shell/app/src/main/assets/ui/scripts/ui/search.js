@@ -11,11 +11,15 @@ var searchSubmitBtn = document.getElementById('searchSubmit');
 var searchBackBtn = document.getElementById('searchBack');
 var searchSuggestEl = document.getElementById('searchSuggest');
 var searchFilterNote = document.getElementById('searchFilterNote');
+var searchTabsEl = document.getElementById('searchTabs');
+var searchFiltersEl = document.getElementById('searchFilters');
 var searchState = {
   visible: false,
   query: '',
   groups: [],
+  tab: 'all',
   filters: { order: 'totalrank', duration: 0, timeDays: 0, minDm: 0 },
+  liveOrder: 'relevance',
   seq: 0,
   abort: null,
   scrollTop: 0,
@@ -73,6 +77,161 @@ function searchItemIsAd(it) {
   if (it.ad_info && typeof it.ad_info !== 'object' && it.ad_info) return true;
   return false;
 }
+function normalizeSearchLiveItem(it, relRank) {
+  return {
+    roomid: Number(it.roomid) || 0,
+    uid: String(it.uid || it.mid || ''),
+    title: decodeSearchTitle(it.title || ''),
+    uname: decodeSearchTitle(it.uname || ''),
+    face: httpsUrl(it.uface || ''),
+    cover: httpsUrl(it.cover || it.user_cover || it.keyframe || it.pic || ''),
+    online: Number(it.online) || 0,
+    area: it.area_v2_name || it.area || it.cate_name || '',
+    live_status: it.live_status,
+    relRank: relRank
+  };
+}
+function searchLiveToRoom(it) {
+  return {
+    roomid: it.roomid,
+    title: it.title || '',
+    uname: it.uname || '',
+    face: it.face || '',
+    uid: it.uid || '',
+    cover: it.cover || '',
+    online: it.online || 0,
+    area: it.area || ''
+  };
+}
+function renderSearchLiveCard(it, compact) {
+  return '<div class="search-live-card' + (compact ? ' compact' : '') + '" data-roomid="' + esc(it.roomid) + '" data-uid="' + esc(it.uid) + '">' +
+    '<div class="search-live-thumb">' +
+      '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(it.cover) + '" alt="">' +
+      '<span class="live-pill"><i class="live-pill-dot"></i>直播中</span>' +
+      '<span class="live-viewers">观众 ' + esc(formatCount(it.online)) + '</span>' +
+    '</div>' +
+    '<div class="search-live-info">' +
+      '<div class="search-live-title">' + esc(it.title) + '</div>' +
+      '<div class="search-live-up">' +
+        (it.face ? '<img class="sl-ava" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(it.face) + '" alt="">' : '') +
+        '<span class="sl-uname">' + esc(it.uname) + '</span>' +
+        (it.area ? '<span class="sl-area">' + esc(it.area) + '</span>' : '') +
+      '</div>' +
+      '<div class="search-live-meta"><span class="live-now"><i></i>正在直播</span><span class="live-count">人气 ' + esc(formatCount(it.online)) + '</span></div>' +
+    '</div>' +
+  '</div>';
+}
+function sortSearchLiveItems(items) {
+  var order = searchState.liveOrder;
+  return items.slice().sort(function (a, b) {
+    if (order === 'popular') return (b.online || 0) - (a.online || 0) || (a.relRank || 0) - (b.relRank || 0);
+    return (a.relRank || 0) - (b.relRank || 0);
+  });
+}
+function searchHasStrongLiveIntent() {
+  var q = String(searchState.query || '').trim().toLowerCase();
+  if (!q) return false;
+  if (/(直播|直播间|主播|开播|首播|生放送|live)/i.test(q)) return true;
+  var groups = searchState.groups || [];
+  for (var gi = 0; gi < groups.length; gi++) {
+    var g = groups[gi];
+    var kw = String(g.keyword || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!kw) continue;
+    var items = g.liveItems || [];
+    for (var li = 0; li < items.length && li < 4; li++) {
+      var un = String(items[li].uname || '').trim().toLowerCase().replace(/\s+/g, '');
+      if (un && un === kw) return true;
+    }
+  }
+  return false;
+}
+function renderSearchLiveStrip(g, limit) {
+  if (!g) return '';
+  var items = g.liveItems || [];
+  if (!items.length) return '';
+  var sorted = sortSearchLiveItems(items).slice(0, limit || 6);
+  return '<div class="search-live-block search-live-strip-block">' +
+    '<div class="search-live-head">' +
+      '<span class="sl-title"><i class="live-head-dot"></i>相关直播</span>' +
+      (g.liveTotal ? '<span class="sl-total">' + esc(formatCount(g.liveTotal)) + '</span>' : '') +
+      '<button type="button" class="sl-more" data-search-tab="live">全部直播 ›</button>' +
+    '</div>' +
+    '<div class="search-live-strip">' + sorted.map(function (it) { return renderSearchLiveCard(it, true); }).join('') + '</div>' +
+  '</div>';
+}
+var searchFilterCollapseTimer = 0;
+function updateSearchFilterSpace() {
+  var h = 0;
+  try {
+    if (searchFiltersEl && !searchFiltersEl.hidden) h = searchFiltersEl.offsetHeight || 0;
+  } catch (e) { h = 0; }
+  if (searchScrollEl) searchScrollEl.style.setProperty('--search-filter-space', h + 'px');
+}
+function expandSearchFilters() {
+  if (searchFilterCollapseTimer) {
+    clearTimeout(searchFilterCollapseTimer);
+    searchFilterCollapseTimer = 0;
+  }
+  if (searchFiltersEl) searchFiltersEl.classList.remove('collapsed');
+}
+function collapseSearchFilters() {
+  if (!searchFiltersEl || searchFiltersEl.hidden) return;
+  searchFiltersEl.classList.add('collapsed');
+}
+function syncSearchTabUI() {
+  if (searchTabsEl) {
+    Array.prototype.forEach.call(searchTabsEl.querySelectorAll('[data-search-tab]'), function (b) {
+      var active = b.getAttribute('data-search-tab') === searchState.tab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+  if (searchFiltersEl) searchFiltersEl.hidden = searchState.tab === 'live';
+  updateSearchFilterSpace();
+}
+function switchSearchTab(tab) {
+  if (tab !== 'all' && tab !== 'video' && tab !== 'live') return;
+  if (searchState.tab === tab) return;
+  searchState.tab = tab;
+  syncSearchTabUI();
+  expandSearchFilters();
+  updateSearchFilterSpace();
+  if (searchScrollEl) searchScrollEl.scrollTop = 0;
+  renderSearchResults();
+}
+function renderSearchLiveBlock(g) {
+  if (!g) return '';
+  var items = g.liveItems || [];
+  if (!items.length && g.liveStatus !== 'loading' && g.liveStatus !== 'error') return '';
+  if (!items.length && g.liveStatus === 'loading') {
+    return '<div class="search-live-block"><div class="search-live-head"><span class="sl-title"><i class="live-head-dot"></i>相关直播</span><span class="sl-total">直播加载中…</span></div></div>';
+  }
+  if (!items.length && g.liveStatus === 'error') {
+    return '<div class="search-live-block"><div class="search-live-head"><span class="sl-title"><i class="live-head-dot"></i>相关直播</span><span class="sl-total">直播加载失败</span></div></div>';
+  }
+  var order = searchState.liveOrder;
+  var sorted = sortSearchLiveItems(items);
+  var sortBtns = '<div class="search-live-sort">' +
+    '<button type="button" data-live-order="relevance" class="' + (order === 'relevance' ? 'active' : '') + '">相关度</button>' +
+    '<button type="button" data-live-order="popular" class="' + (order === 'popular' ? 'active' : '') + '">观众数</button>' +
+  '</div>';
+  return '<div class="search-live-block">' +
+    '<div class="search-live-head">' +
+      '<span class="sl-title"><i class="live-head-dot"></i>相关直播</span>' +
+      (g.liveTotal ? '<span class="sl-total">' + esc(formatCount(g.liveTotal)) + ' 个直播间</span>' : '') +
+      sortBtns +
+    '</div>' +
+    '<div class="search-live-list">' + sorted.map(function (it) { return renderSearchLiveCard(it, false); }).join('') + '</div>' +
+  '</div>';
+}
+function appendSearchLiveItems(g, items) {
+  items.forEach(function (it) {
+    var key = String(it.roomid || '');
+    if (!key || g.liveSeen[key]) return;
+    g.liveSeen[key] = true;
+    g.liveItems.push(it);
+  });
+}
 function syncFilterUI() {
   var f = searchState.filters;
   Array.prototype.forEach.call(document.querySelectorAll('#searchOrderRow button'), function (b) { b.classList.toggle('active', b.getAttribute('data-order') === f.order); });
@@ -91,39 +250,104 @@ function renderSearchSuggest() {
   searchSuggestEl.hidden = false;
 }
 function hideSearchSuggest() { searchSuggestEl.hidden = true; }
+function searchVideoItemHtml(item) {
+  return '<div class="search-item" data-bvid="' + esc(item.bvid) + '">' +
+    '<div class="search-thumb"><img loading="lazy" referrerpolicy="no-referrer" src="' + esc(item.pic) + '" alt=""><span class="duration">' + esc(formatDuration(item.duration)) + '</span></div>' +
+    '<div class="search-info"><div class="search-title">' + esc(item.title) + '</div>' +
+    '<div class="search-meta"><span class="sm-up">UP · ' + esc(item.author) + '</span><span>▶ ' + esc(formatCount(item.play)) + '</span><span>弹 ' + esc(formatCount(item.dm)) + '</span><span>' + esc(formatDate(item.pubdate)) + '</span></div></div>' +
+  '</div>';
+}
+function searchEmptyText(tab) {
+  if (tab === 'live') return '没有找到相关直播';
+  if (tab === 'video') return '没有找到相关视频';
+  return '没有找到相关内容';
+}
 function renderSearchResults() {
+  syncSearchTabUI();
   var f = searchState.filters;
+  var tab = searchState.tab || 'all';
+  var strongLive = tab === 'all' && searchHasStrongLiveIntent();
   var html = '';
   var totalVisible = 0;
   var anyMore = false;
   searchState.groups.forEach(function (g) {
-    if (g.status === 'loading' && !g.results.length) {
+    var liveCount = (g.liveItems || []).length;
+    var visible = g.results.filter(function (it) { return !f.minDm || it.dm >= f.minDm; });
+    if (tab === 'live') {
+      if (g.liveStatus === 'loading' && !liveCount) {
+        html += '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">直播搜索中…</span></div>';
+        return;
+      }
+      if (g.liveStatus === 'error' && !liveCount) {
+        html += '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">直播加载失败：' + esc(g.liveError || '') + '</span></div>';
+        return;
+      }
+      totalVisible += liveCount;
+      if (g.liveHasMore) anyMore = true;
+      html += '<div class="search-group" data-gidx="' + g.index + '">' +
+        '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">共约 ' + esc(formatCount(g.liveTotal || liveCount)) + ' 个直播间 · 已加载 ' + liveCount + ' 个</span></div>' +
+        renderSearchLiveBlock(g) +
+      '</div>';
+      return;
+    }
+    if (tab === 'video') {
+      if (g.status === 'loading' && !g.results.length) {
+        html += '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">搜索中…</span></div>';
+        return;
+      }
+      if (g.error && !g.results.length) {
+        html += '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">加载失败：' + esc(g.error) + '</span></div>';
+        return;
+      }
+      totalVisible += visible.length;
+      if (g.hasMore) anyMore = true;
+      html += '<div class="search-group" data-gidx="' + g.index + '">' +
+        '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">' +
+        (f.minDm
+          ? '筛选后 ' + visible.length + ' / 已加载 ' + g.results.length + ' 条'
+          : '共约 ' + formatCount(g.total || g.results.length) + ' 条 · 已加载 ' + g.results.length + ' 条') +
+        '</span></div>';
+      if (!visible.length) {
+        html += '<div class="search-empty">' + (f.minDm ? '当前已加载结果中没有满足弹幕数条件的视频' : '没有找到相关视频') + '</div>';
+      } else {
+        visible.forEach(function (item) { html += searchVideoItemHtml(item); });
+      }
+      html += '</div>';
+      return;
+    }
+    /* 综合：视频为主；直播默认横向条插在前两条视频之后，强直播意图时少量前置 */
+    if (g.status === 'loading' && !g.results.length && !liveCount) {
       html += '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">搜索中…</span></div>';
       return;
     }
-    if (g.error && !g.results.length) {
+    if (g.error && !g.results.length && !liveCount) {
       html += '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">加载失败：' + esc(g.error) + '</span></div>';
       return;
     }
-    var visible = g.results.filter(function (it) { return !f.minDm || it.dm >= f.minDm; });
-    totalVisible += visible.length;
-    if (g.hasMore) anyMore = true;
+    totalVisible += visible.length + liveCount;
+    if (g.hasMore || g.liveHasMore) anyMore = true;
     html += '<div class="search-group" data-gidx="' + g.index + '">' +
       '<div class="search-group-head"><span class="sg-kw">' + esc(g.keyword) + '</span><span class="sg-count">' +
       (f.minDm
         ? '筛选后 ' + visible.length + ' / 已加载 ' + g.results.length + ' 条'
         : '共约 ' + formatCount(g.total || g.results.length) + ' 条 · 已加载 ' + g.results.length + ' 条') +
       '</span></div>';
-    if (!visible.length) {
-      html += '<div class="search-empty">' + (f.minDm ? '当前已加载结果中没有满足弹幕数条件的视频' : '没有找到相关视频') + '</div>';
+    if (strongLive) html += renderSearchLiveStrip(g, 4);
+    if (g.status === 'loading' && !g.results.length) {
+      html += '<div class="search-empty search-video-loading"><span class="spinner"></span>视频搜索中…</div>';
+      if (!strongLive && liveCount) html += renderSearchLiveStrip(g, 6);
+    } else if (!visible.length) {
+      if (liveCount) {
+        if (!strongLive) html += renderSearchLiveStrip(g, 6);
+      } else {
+        html += '<div class="search-empty">' + (f.minDm ? '当前已加载结果中没有满足弹幕数条件的视频' : '没有找到相关视频') + '</div>';
+      }
     } else {
-      visible.forEach(function (item) {
-        html += '<div class="search-item" data-bvid="' + esc(item.bvid) + '">' +
-          '<div class="search-thumb"><img loading="lazy" referrerpolicy="no-referrer" src="' + esc(item.pic) + '" alt=""><span class="duration">' + esc(formatDuration(item.duration)) + '</span></div>' +
-          '<div class="search-info"><div class="search-title">' + esc(item.title) + '</div>' +
-          '<div class="search-meta"><span class="sm-up">UP · ' + esc(item.author) + '</span><span>▶ ' + esc(formatCount(item.play)) + '</span><span>弹 ' + esc(formatCount(item.dm)) + '</span><span>' + esc(formatDate(item.pubdate)) + '</span></div></div>' +
-        '</div>';
+      visible.forEach(function (item, vi) {
+        html += searchVideoItemHtml(item);
+        if (!strongLive && vi === 1 && liveCount) html += renderSearchLiveStrip(g, 6);
       });
+      if (!strongLive && visible.length === 1 && liveCount) html += renderSearchLiveStrip(g, 6);
     }
     html += '</div>';
   });
@@ -133,13 +357,13 @@ function renderSearchResults() {
   searchMoreBtn.disabled = !!searchState.loading;
   searchMoreBtn.textContent = searchState.loading ? '加载中…' : '加载更多';
   var noGroups = !searchState.groups.length;
-  var allLoaded = searchState.groups.every(function (g) { return g.status !== 'loading'; });
+  var allLoaded = searchState.groups.every(function (g) { return tab === 'live' ? g.liveStatus !== 'loading' : g.status !== 'loading'; });
   if (noGroups && !searchState.loading) {
     searchEmptyEl.hidden = false;
-    searchEmptyEl.textContent = searchState.query ? '没有找到相关视频' : '输入关键词开始搜索';
+    searchEmptyEl.textContent = searchState.query ? searchEmptyText(tab) : '输入关键词开始搜索';
   } else if (!searchState.loading && allLoaded && totalVisible === 0) {
     searchEmptyEl.hidden = false;
-    searchEmptyEl.textContent = '没有找到相关视频';
+    searchEmptyEl.textContent = searchEmptyText(tab);
   } else {
     searchEmptyEl.hidden = true;
   }
@@ -172,9 +396,29 @@ async function requestSearchPage(group, page, signal) {
   var hasMore = numPages != null ? (isFinite(numPages) && page < numPages) : list.length >= 20;
   return { items: items, hasMore: hasMore, total: Number(data && data.numResults) || items.length };
 }
+async function requestSearchLivePage(group, page, signal) {
+  var data = await apiGet('https://api.bilibili.com/x/web-interface/wbi/search/type', {
+    search_type: 'live_room', keyword: group.keyword, page: page, page_size: 20
+  }, { wbi: true, signal: signal, timeoutMs: 15000 });
+  var list = Array.isArray(data && data.result) ? data.result : [];
+  var base = (page - 1) * 20;
+  var items = [];
+  list.forEach(function (it, idx) {
+    if (!it || !it.roomid) return;
+    if (searchItemIsAd(it) || it.is_ad) return;
+    if (it.live_status != null && Number(it.live_status) !== 1) return;
+    var norm = normalizeSearchLiveItem(it, base + idx);
+    if (!norm.roomid) return;
+    items.push(norm);
+  });
+  var numPages = data && data.numPages != null ? Number(data.numPages) : null;
+  var hasMore = numPages != null ? (isFinite(numPages) && page < numPages) : list.length >= 20;
+  return { items: items, hasMore: hasMore, total: Number(data && data.numResults) || items.length };
+}
 function resetSearchGroups(groups) {
   groups.forEach(function (g, idx) {
     g.index = idx; g.page = 1; g.results = []; g.seen = {}; g.hasMore = true; g.status = 'idle'; g.error = ''; g.total = 0;
+    g.livePage = 1; g.liveItems = []; g.liveSeen = {}; g.liveHasMore = true; g.liveStatus = 'idle'; g.liveError = ''; g.liveTotal = 0;
   });
   searchState.groups = groups;
 }
@@ -201,25 +445,46 @@ async function submitSearch() {
   resetSearchGroups(keywords.map(function (k) { return { keyword: k }; }));
   searchState.scrollTop = 0;
   searchScrollEl.scrollTop = 0;
+  expandSearchFilters();
   renderSearchResults();
   for (var i = 0; i < searchState.groups.length; i++) {
     if (seq !== searchState.seq) return;
     var g = searchState.groups[i];
     g.status = 'loading';
+    g.liveStatus = 'loading';
     renderSearchResults();
-    try {
-      var res = await requestSearchPage(g, 1, controller.signal);
-      if (seq !== searchState.seq || !res) return;
-      appendSearchItems(g, res.items);
-      g.total = res.total;
-      g.hasMore = res.hasMore;
+    var videoTask = requestSearchPage(g, 1, controller.signal).then(
+      function (r) { return { ok: true, res: r }; },
+      function (e) { return { ok: false, err: e }; }
+    );
+    var liveTask = requestSearchLivePage(g, 1, controller.signal).then(
+      function (r) { return { ok: true, res: r }; },
+      function (e) { return { ok: false, err: e }; }
+    );
+    var pair = await Promise.all([videoTask, liveTask]);
+    if (seq !== searchState.seq) return;
+    var vOut = pair[0], lOut = pair[1];
+    if (vOut.ok && vOut.res) {
+      appendSearchItems(g, vOut.res.items);
+      g.total = vOut.res.total;
+      g.hasMore = vOut.res.hasMore;
       g.status = 'done';
       g.error = '';
-    } catch (e) {
-      if (seq !== searchState.seq) return;
-      if (e && e.kind === 'abort') return;
+    } else {
+      if (vOut.err && vOut.err.kind === 'abort') return;
       g.status = 'error';
-      g.error = e.message || '加载失败';
+      g.error = (vOut.err && vOut.err.message) || '加载失败';
+    }
+    if (lOut.ok && lOut.res) {
+      appendSearchLiveItems(g, lOut.res.items);
+      g.liveTotal = lOut.res.total;
+      g.liveHasMore = lOut.res.hasMore;
+      g.liveStatus = 'done';
+      g.liveError = '';
+    } else {
+      if (lOut.err && lOut.err.kind === 'abort') return;
+      g.liveStatus = 'error';
+      g.liveError = (lOut.err && lOut.err.message) || '加载失败';
     }
     renderSearchResults();
   }
@@ -229,7 +494,12 @@ async function submitSearch() {
 }
 async function loadMoreSearch() {
   if (searchState.loading) return;
-  var pending = searchState.groups.filter(function (g) { return g.hasMore; });
+  var tab = searchState.tab || 'all';
+  var pending = searchState.groups.filter(function (g) {
+    if (tab === 'live') return g.liveHasMore;
+    if (tab === 'video') return g.hasMore;
+    return g.hasMore || g.liveHasMore;
+  });
   if (!pending.length) return;
   abortSearchRequest();
   var seq = searchState.seq;
@@ -240,19 +510,47 @@ async function loadMoreSearch() {
   for (var i = 0; i < pending.length; i++) {
     if (seq !== searchState.seq) return;
     var g = pending[i];
-    try {
-      var res = await requestSearchPage(g, g.page + 1, controller.signal);
-      if (seq !== searchState.seq || !res) return;
-      g.page += 1;
-      appendSearchItems(g, res.items);
-      g.total = res.total;
-      g.hasMore = res.hasMore;
-      g.status = 'done';
-    } catch (e) {
-      if (seq !== searchState.seq) return;
-      if (e && e.kind === 'abort') return;
-      g.error = e.message || '加载失败';
+    var tasks = [];
+    if (g.hasMore && tab !== 'live') {
+      tasks.push((function (group) {
+        return requestSearchPage(group, group.page + 1, controller.signal).then(
+          function (r) {
+            if (seq !== searchState.seq || !r) return;
+            group.page += 1;
+            appendSearchItems(group, r.items);
+            group.total = r.total;
+            group.hasMore = r.hasMore;
+            group.status = 'done';
+            group.error = '';
+          },
+          function (e) {
+            if (seq !== searchState.seq || (e && e.kind === 'abort')) return;
+            group.error = (e && e.message) || '加载失败';
+          }
+        );
+      })(g));
     }
+    if (g.liveHasMore && tab !== 'video') {
+      tasks.push((function (group) {
+        return requestSearchLivePage(group, group.livePage + 1, controller.signal).then(
+          function (r) {
+            if (seq !== searchState.seq || !r) return;
+            group.livePage += 1;
+            appendSearchLiveItems(group, r.items);
+            group.liveTotal = r.total;
+            group.liveHasMore = r.hasMore;
+            group.liveStatus = 'done';
+            group.liveError = '';
+          },
+          function (e) {
+            if (seq !== searchState.seq || (e && e.kind === 'abort')) return;
+            group.liveError = (e && e.message) || '加载失败';
+          }
+        );
+      })(g));
+    }
+    if (tasks.length) await Promise.all(tasks);
+    if (seq !== searchState.seq) return;
     renderSearchResults();
   }
   if (seq !== searchState.seq) return;
@@ -261,6 +559,7 @@ async function loadMoreSearch() {
 }
 function openSearch(keyword, opts) {
   opts = opts || {};
+  var freshOpen = false;
   if (!searchState.visible) {
     if (state.overlayOpen) {
       searchState.fromVideo = true;
@@ -268,22 +567,38 @@ function openSearch(keyword, opts) {
       playerSuspend('search');
     } else {
       searchState.fromVideo = false;
+      freshOpen = true;
     }
     searchState.visible = true;
     searchPage.hidden = false;
-    searchScrollEl.scrollTop = searchState.scrollTop;
+    if (freshOpen) {
+      // 每次从首页/顶栏重新打开搜索页都从顶部重新拉取，避免展示上次驻留的旧结果
+      searchState.scrollTop = 0;
+      searchScrollEl.scrollTop = 0;
+    } else {
+      searchScrollEl.scrollTop = searchState.scrollTop;
+    }
+    expandSearchFilters();
+    updateSearchFilterSpace();
     if (typeof applyPageBackground === 'function') applyPageBackground();
   }
   syncFilterUI();
+  syncSearchTabUI();
   if (keyword != null && String(keyword).trim()) {
     searchInput.value = String(keyword).trim();
+    searchState.scrollTop = 0;
+    searchScrollEl.scrollTop = 0;
+    submitSearch();
+  } else if (freshOpen && String(searchState.query || '').trim()) {
+    searchInput.value = searchState.query;
+    searchClearBtn.hidden = !searchInput.value;
     searchState.scrollTop = 0;
     searchScrollEl.scrollTop = 0;
     submitSearch();
   } else {
     searchInput.value = searchState.query || '';
     searchClearBtn.hidden = !searchInput.value;
-    if (!searchState.groups.length) renderSearchResults();
+    if (!searchState.groups.length || freshOpen) renderSearchResults();
     renderSearchSuggest();
     setTimeout(function () { try { searchInput.focus(); } catch (e) {} }, 120);
   }
@@ -293,6 +608,7 @@ function closeSearch() {
   searchState.scrollTop = searchScrollEl.scrollTop;
   searchState.visible = false;
   searchPage.hidden = true;
+  expandSearchFilters();
   hideSearchSuggest();
   abortSearchRequest();
   if (searchState.loading) {
@@ -340,6 +656,11 @@ vpTags.addEventListener('click', function (e) {
   e.stopPropagation();
   var tag = b.getAttribute('data-tag');
   if (tag) openSearch(tag, { source: 'video' });
+});
+if (searchTabsEl) searchTabsEl.addEventListener('click', function (e) {
+  var btn = e.target && e.target.closest ? e.target.closest('[data-search-tab]') : null;
+  if (!btn) return;
+  switchSearchTab(btn.getAttribute('data-search-tab'));
 });
 searchBackBtn.addEventListener('click', function () { closeSearch(); });
 searchSubmitBtn.addEventListener('click', function () { submitSearch(); });
@@ -390,12 +711,48 @@ document.getElementById('searchFilters').addEventListener('click', function (e) 
 });
 searchMoreBtn.addEventListener('click', function () { loadMoreSearch(); });
 searchScrollEl.addEventListener('scroll', function () {
+  if (searchFiltersEl && !searchFiltersEl.hidden) {
+    collapseSearchFilters();
+    if (searchFilterCollapseTimer) clearTimeout(searchFilterCollapseTimer);
+    searchFilterCollapseTimer = setTimeout(function () {
+      searchFilterCollapseTimer = 0;
+      if (searchState.visible) expandSearchFilters();
+    }, 600);
+  }
   if (searchState.loading) return;
   var dist = searchScrollEl.scrollHeight - searchScrollEl.scrollTop - searchScrollEl.clientHeight;
   if (dist < 120) loadMoreSearch();
 }, { passive: true });
 searchResultsEl.addEventListener('click', function (e) {
-  var item = e.target && e.target.closest ? e.target.closest('.search-item') : null;
+  if (!e.target || !e.target.closest) return;
+  var tabBtn = e.target.closest('[data-search-tab]');
+  if (tabBtn) {
+    switchSearchTab(tabBtn.getAttribute('data-search-tab'));
+    return;
+  }
+  var orderBtn = e.target.closest('[data-live-order]');
+  if (orderBtn) {
+    var nextOrder = orderBtn.getAttribute('data-live-order');
+    if (nextOrder && nextOrder !== searchState.liveOrder) {
+      searchState.liveOrder = nextOrder;
+      renderSearchResults();
+    }
+    return;
+  }
+  var liveCard = e.target.closest('.search-live-card');
+  if (liveCard) {
+    var rid = liveCard.getAttribute('data-roomid');
+    var liveItem = null;
+    for (var gi = 0; gi < searchState.groups.length && !liveItem; gi++) {
+      var arr = searchState.groups[gi].liveItems || [];
+      for (var li = 0; li < arr.length; li++) {
+        if (String(arr[li].roomid) === String(rid)) { liveItem = arr[li]; break; }
+      }
+    }
+    if (liveItem && typeof openLiveRoom === 'function') openLiveRoom(searchLiveToRoom(liveItem));
+    return;
+  }
+  var item = e.target.closest('.search-item');
   if (!item) return;
   openVideoFromSearch(item.getAttribute('data-bvid'));
 });

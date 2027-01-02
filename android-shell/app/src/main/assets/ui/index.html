@@ -39,6 +39,10 @@
       <button type="button" class="top-search-btn" id="searchBtn" aria-label="搜索">
         <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
       </button>
+      <button type="button" class="top-msg-btn" id="topMsgBtn" aria-label="消息">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span class="top-msg-badge" id="topMsgBadge" hidden></span>
+      </button>
       <button class="avatar-btn" id="avatarBtn" aria-label="个人主页">
         <img id="avatarImg" class="avatar-img" hidden alt="" referrerpolicy="no-referrer">
         <span id="avatarFallback" class="avatar-fallback">登</span>
@@ -82,6 +86,10 @@
   <div class="plugin-dock-list" id="pluginDockList"></div>
 </div>
 
+<button type="button" class="global-back-btn" id="globalBackBtn" hidden aria-label="返回">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+</button>
+
 <div id="videoOverlay" class="video-overlay" hidden>
   <div id="vpAmbientLayer" class="vp-ambient-layer" hidden aria-hidden="true">
     <canvas id="vpAmbientCanvas" class="vp-ambient-canvas"></canvas>
@@ -107,6 +115,9 @@
           </div>
           <div class="vp-ctrl-bottom">
             <span class="vp-time" id="vpTime">00:00 / 00:00</span>
+            <button type="button" class="vp-icon-btn vp-flow-btn" id="vpFlowBtn" aria-label="切换到流视频模式">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 7.5h-4v3M16.5 7.5h4v3M7.5 16.5h-4v-3M16.5 16.5h4v-3"/></svg>
+            </button>
             <button type="button" class="vp-icon-btn" id="vpFullBtn" aria-label="全屏">
               <svg class="ico-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
               <svg class="ico-exit-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg>
@@ -268,7 +279,8 @@
     </button>
   </div>
   <button type="button" class="flow-close" id="flowClose" aria-label="关闭流视频">×</button>
-  <div class="flow-hint" id="flowHint">上滑切换 · 点击暂停</div>
+  <div class="flow-seek-hud" id="flowSeekHud" hidden></div>
+  <div class="flow-hint" id="flowHint">上滑切换 · 点击暂停 · 横滑快进/快退</div>
   <div id="flowCommentMask" class="flow-comment-mask" hidden>
     <div class="flow-comment-sheet">
       <div class="flow-comment-head">
@@ -316,7 +328,13 @@
     </div>
     <button type="button" class="search-submit" id="searchSubmit">搜索</button>
   </div>
+  <div class="search-tabs" id="searchTabs" role="tablist" aria-label="搜索分类">
+    <button type="button" class="search-tab active" data-search-tab="all" role="tab" aria-selected="true">综合</button>
+    <button type="button" class="search-tab" data-search-tab="video" role="tab" aria-selected="false">视频</button>
+    <button type="button" class="search-tab" data-search-tab="live" role="tab" aria-selected="false">直播</button>
+  </div>
   <div class="search-suggest" id="searchSuggest" hidden></div>
+  <div class="search-body" id="searchBody">
   <div class="search-filters" id="searchFilters">
     <div class="filter-row" id="searchOrderRow">
       <button type="button" data-order="totalrank" class="active">综合</button>
@@ -351,6 +369,7 @@
     <div class="search-empty" id="searchEmpty" hidden></div>
     <button type="button" class="load-more" id="searchMore" hidden>加载更多</button>
   </div>
+  </div>
 </div>
 
 <div id="userProfilePage" class="up-page" hidden>
@@ -360,9 +379,23 @@
     </button>
     <span class="up-page-title" id="upPageTitle">用户主页</span>
     <span class="up-self-tag" id="upSelfTag" hidden>他人视角</span>
+    <span class="up-live-capsule-host" id="upLiveCapsuleHost" hidden></span>
   </div>
   <div class="up-scroll" id="upScroll">
     <div id="upBody"></div>
+  </div>
+</div>
+
+<div id="msgPage" class="msg-page" hidden>
+  <div class="msg-page-header">
+    <button type="button" class="msg-page-back" id="msgBackBtn" aria-label="返回">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <span class="msg-page-title">消息</span>
+    <button type="button" class="msg-page-clear" id="msgClearBtn" hidden>清空记录</button>
+  </div>
+  <div class="msg-page-scroll" id="msgScroll">
+    <div id="msgBody"></div>
   </div>
 </div>
 
@@ -529,6 +562,30 @@
   </div>
 </div>
 
+<div id="commentComposeMask" class="reply-sheet-mask comment-compose-mask" hidden>
+  <div class="reply-sheet comment-compose-sheet" role="dialog" aria-modal="true">
+    <div class="reply-sheet-head">
+      <span class="reply-sheet-title">发表评论</span>
+      <button type="button" class="reply-sheet-close" id="commentComposeClose" aria-label="关闭">×</button>
+    </div>
+    <textarea class="reply-input comment-compose-input" id="commentComposeInput" maxlength="1000" rows="4" placeholder="发一条友善的评论…"></textarea>
+    <div class="comment-compose-images" id="commentComposeImages" hidden></div>
+    <div class="comment-compose-foot">
+      <div class="comment-compose-tools">
+        <button type="button" class="cc-tool-btn" id="commentEmojiBtn">表情</button>
+        <button type="button" class="cc-tool-btn" id="commentImageBtn">图片</button>
+        <input type="file" id="commentImageInput" accept="image/*" hidden>
+      </div>
+      <span class="reply-sheet-tip" id="commentComposeTip"></span>
+      <button type="button" class="reply-sheet-send" id="commentComposeSend">发送</button>
+    </div>
+    <div class="comment-emoji-panel" id="commentEmojiPanel" hidden>
+      <div class="comment-emoji-tabs" id="commentEmojiTabs"></div>
+      <div class="comment-emoji-grid" id="commentEmojiGrid"></div>
+    </div>
+  </div>
+</div>
+
 <div id="imageViewer" class="image-viewer" hidden>
   <div class="image-viewer-stage" id="imageViewerStage">
     <img id="imageViewerImg" alt="" referrerpolicy="no-referrer" draggable="false">
@@ -540,6 +597,21 @@
   <div class="image-viewer-hint" id="imageViewerHint">双指缩放 · 双击放大</div>
 </div>
 
+<div id="commentComposerBar" class="comment-composer-bar" hidden>
+  <button type="button" class="comment-composer-trigger" id="commentComposerTrigger" aria-label="写评论">
+    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+    <span class="cc-placeholder">发一条友善的评论…</span>
+    <span class="cc-action">评论</span>
+  </button>
+</div>
+<div id="updateBanner" class="update-banner" hidden>
+  <button type="button" class="update-banner-main" id="updateBannerAction">
+    <span class="update-banner-dot"></span>
+    <span class="update-banner-text" id="updateBannerText">发现新版本</span>
+    <span class="update-banner-go">更新</span>
+  </button>
+  <button type="button" class="update-banner-close" id="updateBannerClose" aria-label="关闭更新提示">×</button>
+</div>
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://bili.local/checkers.js"></script>
@@ -558,6 +630,7 @@
 <script src="https://bili.local/scripts/ui/i18n.js"></script>
 <script src="https://bili.local/scripts/ui/nickname.js"></script>
 <script src="https://bili.local/scripts/ui/hardcore.js"></script>
+<script src="https://bili.local/scripts/ui/activity.js"></script>
 <script src="https://bili.local/scripts/ui/profile.js"></script>
 <script src="https://bili.local/scripts/ui/user-profile.js"></script>
 <script src="https://bili.local/scripts/ui/feed.js"></script>
@@ -571,7 +644,9 @@
 <script src="https://bili.local/scripts/ui/search.js"></script>
 <script src="https://bili.local/scripts/video/comment-actions.js"></script>
 <script src="https://bili.local/scripts/video/flow.js"></script>
+<script src="https://bili.local/scripts/video/comment-compose.js"></script>
 <script src="https://bili.local/scripts/ui/image-viewer.js"></script>
+<script src="https://bili.local/scripts/ui/update.js"></script>
 <script src="https://bili.local/scripts/app.js"></script>
 </body>
 </html>

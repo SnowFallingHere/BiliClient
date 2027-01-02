@@ -36,3 +36,6 @@
 /local-plugins/
 # 本地临时调试文件
 /tmp/
+# 发布自动化脚本依赖与本地会话/凭据（不要提交）
+/scripts/node_modules/
+/local-secrets/

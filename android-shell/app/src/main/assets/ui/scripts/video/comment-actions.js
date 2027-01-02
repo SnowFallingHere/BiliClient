@@ -181,7 +181,7 @@ async function sendReply() {
   replySheetTip.textContent = '';
   var target = replyTarget;
   try {
-    await postForm('https://api.bilibili.com/x/v2/reply/add', {
+    var addRes = await postForm('https://api.bilibili.com/x/v2/reply/add', {
       oid: replyOid,
       type: 1,
       root: target.rootRpid,
@@ -190,6 +190,24 @@ async function sendReply() {
       plat: 1,
       csrf: csrf
     });
+    if (typeof activityRecordOwnReply === 'function') {
+      var ctx = typeof activityContextVideo === 'function' ? activityContextVideo() : {};
+      var rpid = addRes && (addRes.rpid || addRes.rpid_str || (addRes.reply && (addRes.reply.rpid || addRes.reply.rpid_str)));
+      if (rpid) {
+        activityRecordOwnReply({
+          rpid: String(rpid),
+          root: target.rootRpid,
+          parent: target.rpid,
+          targetName: target.uname,
+          bvid: ctx.bvid || '',
+          aid: replyOid,
+          message: msg,
+          videoTitle: ctx.title || '',
+          cover: ctx.pic || '',
+          ctime: Math.floor(Date.now() / 1000)
+        });
+      }
+    }
     replySending = false;
     replyInput.value = '';
     closeReplySheet();

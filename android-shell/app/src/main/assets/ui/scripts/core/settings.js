@@ -14,7 +14,9 @@ var settings = (function () {
     playerLoop: false, playerBackgroundPlay: false, playerDubLang: '', floatCommentsSide: 'right', pluginHomeCapsule: true,
     language: 'zh', splashFit: 'cover', splashScale: 100, splashPosX: 50, splashPosY: 50,
     splashLogoX: 50, splashLogoY: 50, splashMask: 'off', splashFrost: 35, splashDim: 25, splashExit: 'fade',
-    hideUid: 'off', theme: 'light'
+    hideUid: 'off', theme: 'light',
+    pinOwnComments: 'on', notifyOwnActivity: 'on', notifyFollowUpdates: 'on',
+    msgReadNoHighlight: 'on', msgAutoReadTab: 'on'
   };
   try {
     var raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {};

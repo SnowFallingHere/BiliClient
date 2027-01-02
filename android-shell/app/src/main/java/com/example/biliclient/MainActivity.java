@@ -3,11 +3,16 @@ package com.example.biliclient;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
+import android.content.pm.ActivityInfo;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -22,6 +27,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.MediaStore;
+import android.provider.Settings;
+import android.text.InputType;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Display;
@@ -37,6 +44,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
@@ -80,6 +88,9 @@ public class MainActivity extends Activity {
     // 原生首帧开屏层（图片 + LOGO 掠过动画），由 WebView 内 splashOverlay 接管后移除
     private SplashOverlayView splashOverlayView;
     private long splashLaunchAt = 0;
+    // GitHub 更新包下载与安装
+    private volatile boolean updateDownloading = false;
+    private Uri pendingInstallUri = null;
 
     // hdslb 图片专用客户端：以 no-store 转发，避免图片长期占用 WebView 磁盘 HTTP 缓存
     // 防御原则：拦截只在「确信能成功」时生效；任何异常/失败一律返回 null 回退 WebView 默认加载，绝不影响图片显示
@@ -141,13 +152,176 @@ public class MainActivity extends Activity {
         if (b != null) b.close();
     }
 
-    // 扫码登录浮层
+    private void updateDownloadStatusToJs(final String status, final String detail) {
+        try {
+            if (webView == null) return;
+            String safeDetail = detail == null ? "" : detail.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ").replace("\r", " ");
+            final String js = "window.__onUpdateDownloadStatus && window.__onUpdateDownloadStatus('" + status + "','" + safeDetail + "')";
+            webView.post(() -> {
+                try {
+                    WebView wv = webView;
+                    if (wv != null) {
+                        wv.evaluateJavascript(js, null);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void startUpdateApkDownload(final String url, final String fileName) {
+        if (updateDownloading) {
+            updateDownloadStatusToJs("downloading", "");
+            try { Toast.makeText(MainActivity.this, "更新包正在下载中", Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
+            return;
+        }
+        updateDownloading = true;
+        updateDownloadStatusToJs("downloading", "");
+        try { Toast.makeText(MainActivity.this, "已开始下载更新包，完成后自动调起安装", Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
+        new Thread(() -> downloadUpdateApkFromDirect(url)).start();
+    }
+
+    private void startLanzouUpdateDownload(final String filePageUrl) {
+        if (updateDownloading) {
+            updateDownloadStatusToJs("downloading", "");
+            try { Toast.makeText(MainActivity.this, "更新包正在下载中", Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
+            return;
+        }
+        updateDownloading = true;
+        updateDownloadStatusToJs("downloading", "");
+        try { Toast.makeText(MainActivity.this, "正在解析蓝奏云更新包…", Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
+        new Thread(() -> {
+            try {
+                String direct = LanzouUpdater.resolveDirectUrl(filePageUrl);
+                if (direct == null || direct.isEmpty()) throw new IOException("未解析到下载地址");
+                downloadUpdateApkFromDirect(direct);
+            } catch (Exception e) {
+                updateDownloading = false;
+                final String reason = e.getMessage() == null ? "蓝奏云解析失败" : e.getMessage();
+                updateDownloadStatusToJs("failed", reason);
+                mainHandler.post(() -> {
+                    try { Toast.makeText(MainActivity.this, "更新包解析失败：" + reason, Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
+                });
+            }
+        }).start();
+    }
+
+    private void downloadUpdateApkFromDirect(final String url) {
+        HttpURLConnection conn = null;
+        File tmp = null;
+        try {
+            String fixed = url.trim();
+            URL u = new URL(fixed);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", DESKTOP_UA);
+            conn.setRequestProperty("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*");
+            conn.connect();
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+            File target = UpdateApkProvider.getUpdateFile(MainActivity.this);
+            File dir = target.getParentFile();
+            if (dir != null && !dir.exists()) dir.mkdirs();
+            tmp = new File(dir, target.getName() + ".part");
+            try (InputStream is = conn.getInputStream(); FileOutputStream os = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[16384];
+                int n;
+                long total = 0;
+                while ((n = is.read(buf)) > 0) {
+                    os.write(buf, 0, n);
+                    total += n;
+                    if (total > 80L * 1024 * 1024) throw new IOException("安装包过大");
+                }
+                os.flush();
+            }
+            if (tmp.length() <= 0) throw new IOException("下载内容为空");
+            if (target.exists()) target.delete();
+            if (!tmp.renameTo(target)) {
+                try (InputStream in = new java.io.FileInputStream(tmp); FileOutputStream out = new FileOutputStream(target)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    out.flush();
+                }
+                tmp.delete();
+            }
+            updateDownloading = false;
+            updateDownloadStatusToJs("done", "");
+            mainHandler.post(() -> launchApkInstaller(UpdateApkProvider.getContentUri(MainActivity.this)));
+        } catch (Exception e) {
+            updateDownloading = false;
+            if (tmp != null) {
+                try { tmp.delete(); } catch (Exception ignored) {}
+            }
+            final String reason = e.getMessage() == null ? "网络错误" : e.getMessage();
+            updateDownloadStatusToJs("failed", reason);
+            mainHandler.post(() -> {
+                try { Toast.makeText(MainActivity.this, "更新包下载失败：" + reason, Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
+            });
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void launchApkInstaller(Uri uri) {
+        try {
+            if (uri == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                boolean canInstall = getPackageManager().canRequestPackageInstalls();
+                if (!canInstall) {
+                    pendingInstallUri = uri;
+                    Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                    settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(settings);
+                    Toast.makeText(this, "请允许安装未知应用，返回后将自动继续安装", Toast.LENGTH_LONG).show();
+                    return;
+                }
+            }
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri, UpdateApkProvider.MIME_APK);
+            install.setClipData(ClipData.newRawUri("apk", uri));
+            install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(install);
+        } catch (Exception e) {
+            try {
+                Toast.makeText(this, "无法调起安装器：" + (e.getMessage() == null ? "未知错误" : e.getMessage()), Toast.LENGTH_LONG).show();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    // 登录浮层（扫码 / 手机号验证码）
     private FrameLayout loginOverlay;
+    private LinearLayout qrPanel;
+    private LinearLayout smsPanel;
+    private Button qrTabBtn;
+    private Button smsTabBtn;
     private ImageView qrImageView;
     private TextView qrStatusText;
+    private EditText smsPhoneInput;
+    private EditText smsCodeInput;
+    private Button smsSendBtn;
+    private Button smsLoginBtn;
+    private TextView smsStatusText;
+    private boolean smsMode = false;
+    private boolean smsSending = false;
+    private boolean smsLogging = false;
+    private String smsCaptchaKey = "";
+    private int smsCountdown = 0;
+    private Runnable smsCountdownRunnable;
     private boolean polling = false;
     private int qrSession = 0;
     private String currentQrKey = null;
+    // 极验安全验证浮层（短信验证码前置风控）
+    private FrameLayout captchaOverlay;
+    private WebView captchaWebView;
+    private String pendingSmsTel = "";
+    private String pendingCaptchaToken = "";
 
     // 登录态与账号信息
     private final Map<String, String> activeCookies = new HashMap<>();
@@ -423,6 +597,37 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> showAccountDialog());
         }
 
+        /** 设置页底部「退出登录」入口：先弹确认框，防止误触 */
+        @android.webkit.JavascriptInterface
+        public void requestLogout() {
+            runOnUiThread(() -> {
+                if (!loggedIn) return;
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("退出登录")
+                        .setMessage("确定要退出当前账号吗？")
+                        .setPositiveButton("退出登录", (dialog, which) -> logout())
+                        .setNegativeButton("取消", null)
+                        .show();
+            });
+        }
+
+        /** 视频最大化时请求系统横/竖屏；mode: landscape / portrait / auto */
+        @android.webkit.JavascriptInterface
+        public void setScreenOrientation(final String mode) {
+            runOnUiThread(() -> {
+                try {
+                    if ("landscape".equals(mode)) {
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                    } else if ("portrait".equals(mode)) {
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                    } else {
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
         @android.webkit.JavascriptInterface
         public int getVolumePercent() {
             return getMediaVolumePercent();
@@ -561,6 +766,61 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @android.webkit.JavascriptInterface
+        public String getAppVersionName() {
+            try {
+                String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                return v == null ? "" : v;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public void downloadAndInstallUpdate(final String url, final String fileName) {
+            runOnUiThread(() -> {
+                try {
+                    if (url == null || !url.startsWith("https://")) {
+                        updateDownloadStatusToJs("failed", "更新地址无效");
+                        Toast.makeText(MainActivity.this, "更新地址无效", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    startUpdateApkDownload(url, fileName);
+                } catch (Exception e) {
+                    updateDownloadStatusToJs("failed", e.getMessage() == null ? "无法开始下载" : e.getMessage());
+                    try {
+                        Toast.makeText(MainActivity.this, "无法开始下载：" + (e.getMessage() == null ? "未知错误" : e.getMessage()), Toast.LENGTH_LONG).show();
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public String lanzouCheckUpdate(String folderUrl, String pwd) {
+            try {
+                return LanzouUpdater.latestApkJson(folderUrl, pwd);
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"" + (e.getMessage() == null ? "检测失败" : e.getMessage().replace("\"", "\\\"")) + "\"}";
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public void downloadAndInstallLanzouUpdate(final String filePageUrl) {
+            runOnUiThread(() -> {
+                try {
+                    if (filePageUrl == null || !filePageUrl.startsWith("https://")) {
+                        updateDownloadStatusToJs("failed", "更新地址无效");
+                        Toast.makeText(MainActivity.this, "更新地址无效", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    startLanzouUpdateDownload(filePageUrl);
+                } catch (Exception e) {
+                    updateDownloadStatusToJs("failed", e.getMessage() == null ? "无法开始下载" : e.getMessage());
+                }
+            });
         }
 
         @android.webkit.JavascriptInterface
@@ -1042,85 +1302,620 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------------- 扫码登录浮层 ----------------
+    // ---------------- 登录浮层（扫码 / 手机号验证码） ----------------
+
+    private Button makeLoginTab(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setAllCaps(false);
+        b.setPadding(dp(8), dp(6), dp(8), dp(6));
+        b.setBackgroundColor(0x00000000);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        return b;
+    }
+
+    private void styleLoginTab(Button b, boolean active) {
+        if (b == null) return;
+        b.setTextColor(active ? 0xFFFFFFFF : 0xFF9AA0A6);
+        b.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setAllCaps(false);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(12));
+        gd.setColor(active ? 0xFFFB7299 : 0x14FFFFFF);
+        b.setBackground(gd);
+    }
+
+    /** 生成圆角输入框背景（半透明深底 + 细描边） */
+    private GradientDrawable inputFieldBg(boolean focused) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(12));
+        gd.setColor(0x14FFFFFF);
+        gd.setStroke(dp(1), focused ? 0xFFFB7299 : 0x28FFFFFF);
+        return gd;
+    }
+
+    /** 生成主操作按钮背景（粉色实心） */
+    private GradientDrawable primaryBtnBg() {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(12));
+        gd.setColor(0xFFFB7299);
+        return gd;
+    }
+
+    /** 生成次要按钮背景（透明 + 描边） */
+    private GradientDrawable secondaryBtnBg() {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(12));
+        gd.setColor(0x0FFFFFFF);
+        gd.setStroke(dp(1), 0x30FFFFFF);
+        return gd;
+    }
 
     private void ensureOverlay() {
         if (loginOverlay != null) {
             return;
         }
         loginOverlay = new FrameLayout(this);
-        loginOverlay.setBackgroundColor(0xCC000000);
+        loginOverlay.setBackgroundColor(0xE6000000);
         loginOverlay.setClickable(true);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         int padding = dp(20);
-        card.setPadding(padding, padding, padding, padding);
+        card.setPadding(padding, dp(22), padding, dp(18));
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(0xFFFFFFFF);
-        cardBg.setCornerRadius(dp(16));
+        cardBg.setColor(0xF21E1E26);
+        cardBg.setCornerRadius(dp(20));
+        cardBg.setStroke(dp(1), 0x1FFFFFFF);
         card.setBackground(cardBg);
 
         TextView title = new TextView(this);
-        title.setText("扫码登录");
-        title.setTextSize(18);
-        title.setTextColor(0xFF222222);
+        title.setText("登录 BiliClient");
+        title.setTextSize(19);
+        title.setTextColor(0xFFFFFFFF);
         title.setTypeface(null, Typeface.BOLD);
-        card.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.bottomMargin = dp(16);
+        card.addView(title, titleLp);
+
+        // 分段标签容器
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setGravity(Gravity.CENTER);
+        GradientDrawable tabsBg = new GradientDrawable();
+        tabsBg.setCornerRadius(dp(14));
+        tabsBg.setColor(0x14FFFFFF);
+        tabs.setBackground(tabsBg);
+        smsTabBtn = makeLoginTab("手机号登录");
+        qrTabBtn = makeLoginTab("扫码登录");
+        smsTabBtn.setOnClickListener(v -> setLoginMode(true));
+        qrTabBtn.setOnClickListener(v -> setLoginMode(false));
+        tabs.addView(smsTabBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        tabs.addView(qrTabBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabsLp.bottomMargin = dp(18);
+        card.addView(tabs, tabsLp);
+
+        // ---------- 扫码面板 ----------
+        LinearLayout qrPanelInner = new LinearLayout(this);
+        qrPanelInner.setOrientation(LinearLayout.VERTICAL);
+        qrPanelInner.setGravity(Gravity.CENTER_HORIZONTAL);
+        qrPanel = qrPanelInner;
 
         qrImageView = new ImageView(this);
         qrImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int qrSize = dp(260);
+        int qrSize = dp(200);
+        // 二维码白底容器
+        GradientDrawable qrBoxBg = new GradientDrawable();
+        qrBoxBg.setColor(0xFFFFFFFF);
+        qrBoxBg.setCornerRadius(dp(12));
+        qrImageView.setBackground(qrBoxBg);
+        qrImageView.setPadding(dp(10), dp(10), dp(10), dp(10));
         LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(qrSize, qrSize);
-        qrLp.topMargin = dp(14);
-        card.addView(qrImageView, qrLp);
+        qrPanel.addView(qrImageView, qrLp);
 
         qrStatusText = new TextView(this);
         qrStatusText.setTextSize(13);
-        qrStatusText.setTextColor(0xFF666666);
+        qrStatusText.setTextColor(0xFFAAAAAA);
         qrStatusText.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(qrSize, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusLp.topMargin = dp(10);
-        card.addView(qrStatusText, statusLp);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(12);
+        qrPanel.addView(qrStatusText, statusLp);
 
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
         Button refreshButton = new Button(this);
         refreshButton.setText("刷新二维码");
         refreshButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        refreshButton.setTextColor(0xFFFFFFFF);
         refreshButton.setAllCaps(false);
+        refreshButton.setBackground(secondaryBtnBg());
+        refreshButton.setMinHeight(0);
+        refreshButton.setMinimumHeight(0);
+        refreshButton.setPadding(dp(12), dp(10), dp(12), dp(10));
         refreshButton.setOnClickListener(v -> startQrSession());
-        Button skipButton = new Button(this);
-        skipButton.setText("暂不登录");
-        skipButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        skipButton.setAllCaps(false);
-        skipButton.setOnClickListener(v -> hideLoginOverlay());
-        buttons.addView(refreshButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        buttons.addView(skipButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(
-                dp(280), ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonsLp.topMargin = dp(6);
-        card.addView(buttons, buttonsLp);
+        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        refreshLp.topMargin = dp(14);
+        qrPanel.addView(refreshButton, refreshLp);
+
+        Button skipButtonQr = new Button(this);
+        skipButtonQr.setText("暂不登录");
+        skipButtonQr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        skipButtonQr.setTextColor(0xFF888888);
+        skipButtonQr.setAllCaps(false);
+        skipButtonQr.setBackground(new GradientDrawable());
+        skipButtonQr.setMinHeight(0);
+        skipButtonQr.setMinimumHeight(0);
+        skipButtonQr.setPadding(dp(12), dp(10), dp(12), dp(10));
+        skipButtonQr.setOnClickListener(v -> hideLoginOverlay());
+        LinearLayout.LayoutParams skipQrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        skipQrLp.topMargin = dp(4);
+        qrPanel.addView(skipButtonQr, skipQrLp);
+
+        card.addView(qrPanel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // ---------- 手机号面板 ----------
+        LinearLayout smsPanelInner = new LinearLayout(this);
+        smsPanelInner.setOrientation(LinearLayout.VERTICAL);
+        smsPanelInner.setVisibility(View.GONE);
+        smsPanel = smsPanelInner;
+
+        // 手机号输入区标签
+        TextView phoneLabel = new TextView(this);
+        phoneLabel.setText("手机号");
+        phoneLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        phoneLabel.setTextColor(0xFF9AA0A6);
+        phoneLabel.setPadding(dp(4), 0, 0, dp(6));
+        smsPanel.addView(phoneLabel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        smsPhoneInput = new EditText(this);
+        smsPhoneInput.setHint("请输入 11 位手机号");
+        smsPhoneInput.setHintTextColor(0xFF6B7078);
+        smsPhoneInput.setTextColor(0xFFFFFFFF);
+        smsPhoneInput.setInputType(InputType.TYPE_CLASS_PHONE);
+        smsPhoneInput.setSingleLine(true);
+        smsPhoneInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        smsPhoneInput.setPadding(dp(14), dp(14), dp(14), dp(14));
+        smsPhoneInput.setBackground(inputFieldBg(true));
+        smsPhoneInput.setMinHeight(0);
+        smsPhoneInput.setMinimumHeight(0);
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        smsPanel.addView(smsPhoneInput, inputLp);
+
+        // 验证码输入区标签
+        TextView codeLabel = new TextView(this);
+        codeLabel.setText("短信验证码");
+        codeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        codeLabel.setTextColor(0xFF9AA0A6);
+        codeLabel.setPadding(dp(4), dp(16), 0, dp(6));
+        smsPanel.addView(codeLabel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout codeRow = new LinearLayout(this);
+        codeRow.setOrientation(LinearLayout.HORIZONTAL);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        smsCodeInput = new EditText(this);
+        smsCodeInput.setHint("6 位验证码");
+        smsCodeInput.setHintTextColor(0xFF6B7078);
+        smsCodeInput.setTextColor(0xFFFFFFFF);
+        smsCodeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        smsCodeInput.setSingleLine(true);
+        smsCodeInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        smsCodeInput.setPadding(dp(14), dp(14), dp(14), dp(14));
+        smsCodeInput.setBackground(inputFieldBg(true));
+        smsCodeInput.setMinHeight(0);
+        smsCodeInput.setMinimumHeight(0);
+        smsSendBtn = new Button(this);
+        smsSendBtn.setText("获取验证码");
+        smsSendBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        smsSendBtn.setTextColor(0xFFFB7299);
+        smsSendBtn.setAllCaps(false);
+        smsSendBtn.setBackground(secondaryBtnBg());
+        smsSendBtn.setMinHeight(0);
+        smsSendBtn.setMinimumHeight(0);
+        smsSendBtn.setPadding(dp(12), dp(14), dp(12), dp(14));
+        smsSendBtn.setOnClickListener(v -> startSmsSend());
+        codeRow.addView(smsCodeInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams sendBtnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sendBtnLp.leftMargin = dp(8);
+        codeRow.addView(smsSendBtn, sendBtnLp);
+        smsPanel.addView(codeRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        smsStatusText = new TextView(this);
+        smsStatusText.setTextSize(12);
+        smsStatusText.setTextColor(0xFFFB7299);
+        smsStatusText.setPadding(dp(4), dp(10), dp(4), dp(2));
+        smsPanel.addView(smsStatusText, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        smsLoginBtn = new Button(this);
+        smsLoginBtn.setText("登 录");
+        smsLoginBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        smsLoginBtn.setTextColor(0xFFFFFFFF);
+        smsLoginBtn.setTypeface(null, Typeface.BOLD);
+        smsLoginBtn.setAllCaps(false);
+        smsLoginBtn.setBackground(primaryBtnBg());
+        smsLoginBtn.setMinHeight(0);
+        smsLoginBtn.setMinimumHeight(0);
+        smsLoginBtn.setPadding(dp(12), dp(14), dp(12), dp(14));
+        smsLoginBtn.setOnClickListener(v -> startSmsLogin());
+        LinearLayout.LayoutParams loginBtnLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        loginBtnLp.topMargin = dp(14);
+        smsPanel.addView(smsLoginBtn, loginBtnLp);
+
+        TextView smsTip = new TextView(this);
+        smsTip.setText("收不到验证码？可切换到扫码登录");
+        smsTip.setTextSize(11);
+        smsTip.setTextColor(0xFF777777);
+        smsTip.setGravity(Gravity.CENTER);
+        smsTip.setPadding(dp(4), dp(10), dp(4), dp(2));
+        smsPanel.addView(smsTip, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button smsSkip = new Button(this);
+        smsSkip.setText("暂不登录");
+        smsSkip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        smsSkip.setTextColor(0xFF888888);
+        smsSkip.setAllCaps(false);
+        smsSkip.setBackground(new GradientDrawable());
+        smsSkip.setMinHeight(0);
+        smsSkip.setMinimumHeight(0);
+        smsSkip.setPadding(dp(12), dp(8), dp(12), dp(8));
+        smsSkip.setOnClickListener(v -> hideLoginOverlay());
+        LinearLayout.LayoutParams skipLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        skipLp.topMargin = dp(2);
+        smsPanel.addView(smsSkip, skipLp);
+
+        card.addView(smsPanel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         FrameLayout.LayoutParams cardLp =
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+                new FrameLayout.LayoutParams(dp(320), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         loginOverlay.addView(card, cardLp);
 
         root.addView(loginOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    private void setLoginMode(boolean sms) {
+        smsMode = sms;
+        if (qrPanel != null) qrPanel.setVisibility(sms ? View.GONE : View.VISIBLE);
+        if (smsPanel != null) smsPanel.setVisibility(sms ? View.VISIBLE : View.GONE);
+        styleLoginTab(smsTabBtn, sms);
+        styleLoginTab(qrTabBtn, !sms);
+        if (sms) {
+            polling = false;
+            qrSession++;
+        } else if (loginOverlay != null && loginOverlay.getVisibility() == View.VISIBLE) {
+            startQrSession();
+        }
+    }
+
+    private void startSmsCountdown() {
+        stopSmsCountdown();
+        smsCountdown = 60;
+        if (smsSendBtn != null) {
+            smsSendBtn.setEnabled(false);
+            smsSendBtn.setText("60s 后重发");
+        }
+        smsCountdownRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (smsCountdown <= 0) {
+                    stopSmsCountdown();
+                    if (smsSendBtn != null) {
+                        smsSendBtn.setEnabled(true);
+                        smsSendBtn.setText("获取验证码");
+                    }
+                    return;
+                }
+                if (smsSendBtn != null) smsSendBtn.setText(smsCountdown + "s 后重发");
+                smsCountdown--;
+                mainHandler.postDelayed(this, 1000);
+            }
+        };
+        mainHandler.postDelayed(smsCountdownRunnable, 1000);
+    }
+
+    private void stopSmsCountdown() {
+        if (smsCountdownRunnable != null) {
+            mainHandler.removeCallbacks(smsCountdownRunnable);
+            smsCountdownRunnable = null;
+        }
+        smsCountdown = 0;
+    }
+
+    private void startSmsSend() {
+        if (smsSending || smsCountdown > 0 || smsMode == false) return;
+        final String tel = smsPhoneInput != null ? smsPhoneInput.getText().toString().trim() : "";
+        if (!tel.matches("^1[3-9]\\d{9}$")) {
+            if (smsStatusText != null) smsStatusText.setText("请输入正确的 11 位手机号");
+            return;
+        }
+        smsSending = true;
+        if (smsSendBtn != null) {
+            smsSendBtn.setEnabled(false);
+            smsSendBtn.setText("发送中…");
+        }
+        if (smsStatusText != null) smsStatusText.setText("正在准备安全验证…");
+        // 短信接口强制要求极验风控参数：先申请 challenge，再在验证浮层里让用户完成验证
+        authExecutor.execute(() -> {
+            try {
+                BiliAuth.Response res = BiliAuth.captcha("main_web");
+                JSONObject json = res.json();
+                final int code = json.optInt("code", -1);
+                JSONObject data = json.optJSONObject("data");
+                final String type = data != null ? data.optString("type", "") : "";
+                final String token = data != null ? data.optString("token", "") : "";
+                JSONObject geetest = data != null ? data.optJSONObject("geetest") : null;
+                final String gt = geetest != null ? geetest.optString("gt", "") : "";
+                final String challenge = geetest != null ? geetest.optString("challenge", "") : "";
+                final String message = json.optString("message", "");
+                mainHandler.post(() -> {
+                    if (code != 0) {
+                        smsSending = false;
+                        resetSmsSendButton();
+                        if (smsStatusText != null) smsStatusText.setText("发送失败：" + (message.isEmpty() ? ("code " + code) : message));
+                        return;
+                    }
+                    if (!"geetest".equals(type) || gt.isEmpty() || challenge.isEmpty()) {
+                        smsSending = false;
+                        resetSmsSendButton();
+                        if (smsStatusText != null) smsStatusText.setText("暂不支持该安全验证方式，请改用扫码登录");
+                        return;
+                    }
+                    pendingSmsTel = tel;
+                    pendingCaptchaToken = token;
+                    if (smsStatusText != null) smsStatusText.setText("请完成安全验证");
+                    showCaptchaOverlay(gt, challenge);
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> {
+                    smsSending = false;
+                    resetSmsSendButton();
+                    if (smsStatusText != null) smsStatusText.setText("发送失败：" + (e.getMessage() == null ? "网络错误" : e.getMessage()));
+                });
+            }
+        });
+    }
+
+    private void resetSmsSendButton() {
+        if (smsSendBtn != null) {
+            smsSendBtn.setEnabled(true);
+            smsSendBtn.setText("获取验证码");
+        }
+    }
+
+    /** 展示极验安全验证浮层（全屏 WebView 承载极验官方 JS 组件） */
+    private void showCaptchaOverlay(String gt, String challenge) {
+        ensureCaptchaOverlay();
+        String html = loadAsset("ui/captcha.html");
+        if (html == null || html.isEmpty()) {
+            smsSending = false;
+            resetSmsSendButton();
+            if (smsStatusText != null) smsStatusText.setText("安全验证页面缺失，请更新应用");
+            return;
+        }
+        JSONObject params = new JSONObject();
+        try {
+            params.put("gt", gt == null ? "" : gt);
+            params.put("challenge", challenge == null ? "" : challenge);
+        } catch (Exception ignored) {
+        }
+        html = html.replace("__CAPTCHA_PARAMS__", params.toString());
+        // baseUrl 用 https 源，极验组件默认按 location.protocol 拼 https 接口
+        captchaWebView.loadDataWithBaseURL("https://passport.bilibili.com/", html, "text/html", "UTF-8", null);
+        captchaOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private void ensureCaptchaOverlay() {
+        if (captchaOverlay != null) return;
+        captchaOverlay = new FrameLayout(this);
+        captchaOverlay.setBackgroundColor(0xFF1E1E26);
+        captchaOverlay.setClickable(true);
+
+        captchaWebView = new WebView(this);
+        captchaWebView.setBackgroundColor(0xFF1E1E26);
+        captchaWebView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings cs = captchaWebView.getSettings();
+        cs.setJavaScriptEnabled(true);
+        cs.setDomStorageEnabled(true);
+        cs.setSupportZoom(false);
+        cs.setBuiltInZoomControls(false);
+        cs.setDisplayZoomControls(false);
+        cs.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        // 极验按 UA 判断是否渲染移动端样式，这里保持 WebView 默认移动 UA
+        captchaWebView.addJavascriptInterface(new CaptchaBridge(), "BiliCaptchaBridge");
+        captchaWebView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return true;
+            }
+        });
+        captchaOverlay.addView(captchaWebView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TextView cancelBtn = new TextView(this);
+        cancelBtn.setText("取消");
+        cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        cancelBtn.setTextColor(0xFFAAAAAA);
+        cancelBtn.setPadding(dp(16), dp(34), dp(16), dp(12));
+        cancelBtn.setOnClickListener(v -> cancelCaptcha());
+        FrameLayout.LayoutParams cancelLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        captchaOverlay.addView(cancelBtn, cancelLp);
+
+        root.addView(captchaOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void hideCaptchaOverlay() {
+        if (captchaOverlay != null) captchaOverlay.setVisibility(View.GONE);
+        if (captchaWebView != null) {
+            try {
+                captchaWebView.loadUrl("about:blank");
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void cancelCaptcha() {
+        hideCaptchaOverlay();
+        if (smsSending) {
+            smsSending = false;
+            resetSmsSendButton();
+            if (smsStatusText != null) smsStatusText.setText("已取消安全验证");
+        }
+    }
+
+    private class CaptchaBridge {
+        @android.webkit.JavascriptInterface
+        public void onEvent(final String kind, final String payload) {
+            runOnUiThread(() -> {
+                JSONObject obj;
+                try {
+                    obj = new JSONObject(payload == null || payload.isEmpty() ? "{}" : payload);
+                } catch (Exception e) {
+                    obj = new JSONObject();
+                }
+                if ("success".equals(kind)) {
+                    final String challenge = obj.optString("challenge", "");
+                    final String validate = obj.optString("validate", "");
+                    final String seccode = obj.optString("seccode", "");
+                    hideCaptchaOverlay();
+                    if (challenge.isEmpty() || validate.isEmpty() || seccode.isEmpty()) {
+                        smsSending = false;
+                        resetSmsSendButton();
+                        if (smsStatusText != null) smsStatusText.setText("安全验证结果异常，请重试");
+                        return;
+                    }
+                    sendSmsWithCaptcha(pendingSmsTel, pendingCaptchaToken, challenge, validate, seccode);
+                } else if ("close".equals(kind)) {
+                    cancelCaptcha();
+                } else {
+                    String msg = obj.optString("message", "安全验证失败");
+                    hideCaptchaOverlay();
+                    smsSending = false;
+                    resetSmsSendButton();
+                    if (smsStatusText != null) smsStatusText.setText("安全验证失败：" + msg);
+                }
+            });
+        }
+    }
+
+    private void sendSmsWithCaptcha(final String tel, final String token, final String challenge,
+                                    final String validate, final String seccode) {
+        if (smsStatusText != null) smsStatusText.setText("正在发送验证码…");
+        authExecutor.execute(() -> {
+            try {
+                BiliAuth.Response res = BiliAuth.smsSend(tel, "86", token, challenge, validate, seccode, new HashMap<>(activeCookies));
+                JSONObject json = res.json();
+                final int code = json.optInt("code", -1);
+                final String message = json.optString("message", "");
+                JSONObject data = json.optJSONObject("data");
+                final String captchaKey = data != null ? data.optString("captcha_key", "") : "";
+                mainHandler.post(() -> {
+                    smsSending = false;
+                    if (code == 0) {
+                        smsCaptchaKey = captchaKey;
+                        if (smsStatusText != null) smsStatusText.setText("验证码已发送，请查收短信");
+                        startSmsCountdown();
+                    } else {
+                        if (smsStatusText != null) smsStatusText.setText("发送失败：" + (message.isEmpty() ? ("code " + code) : message));
+                        resetSmsSendButton();
+                    }
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> {
+                    smsSending = false;
+                    if (smsStatusText != null) smsStatusText.setText("发送失败：" + (e.getMessage() == null ? "网络错误" : e.getMessage()));
+                    resetSmsSendButton();
+                });
+            }
+        });
+    }
+
+    private void startSmsLogin() {
+        if (smsLogging || smsMode == false) return;
+        final String tel = smsPhoneInput != null ? smsPhoneInput.getText().toString().trim() : "";
+        final String code = smsCodeInput != null ? smsCodeInput.getText().toString().trim() : "";
+        if (!tel.matches("^1[3-9]\\d{9}$")) {
+            if (smsStatusText != null) smsStatusText.setText("请输入正确的 11 位手机号");
+            return;
+        }
+        if (!code.matches("^\\d{4,8}$")) {
+            if (smsStatusText != null) smsStatusText.setText("请输入短信验证码");
+            return;
+        }
+        smsLogging = true;
+        if (smsLoginBtn != null) smsLoginBtn.setEnabled(false);
+        if (smsStatusText != null) smsStatusText.setText("正在登录…");
+        authExecutor.execute(() -> {
+            try {
+                BiliAuth.Response res = BiliAuth.smsLogin(tel, code, "86", smsCaptchaKey, new HashMap<>(activeCookies));
+                JSONObject json = res.json();
+                int codeNum = json.optInt("code", -1);
+                if (codeNum != 0) {
+                    final String msg = json.optString("message", "code " + codeNum);
+                    mainHandler.post(() -> {
+                        smsLogging = false;
+                        if (smsLoginBtn != null) smsLoginBtn.setEnabled(true);
+                        if (smsStatusText != null) smsStatusText.setText("登录失败：" + msg);
+                    });
+                    return;
+                }
+                Map<String, String> cookies = BiliAuth.extractLoginCookies(res);
+                if (!cookies.containsKey("SESSDATA") || !cookies.containsKey("bili_jct")) {
+                    mainHandler.post(() -> {
+                        smsLogging = false;
+                        if (smsLoginBtn != null) smsLoginBtn.setEnabled(true);
+                        if (smsStatusText != null) smsStatusText.setText("登录返回缺少 Cookie，请重试");
+                    });
+                    return;
+                }
+                smsLogging = false;
+                completeLoginWithCookies(cookies);
+            } catch (Exception e) {
+                mainHandler.post(() -> {
+                    smsLogging = false;
+                    if (smsLoginBtn != null) smsLoginBtn.setEnabled(true);
+                    if (smsStatusText != null) smsStatusText.setText("登录失败：" + (e.getMessage() == null ? "网络错误" : e.getMessage()));
+                });
+            }
+        });
+    }
+
     private void showLoginOverlay() {
         ensureOverlay();
         loginOverlay.setVisibility(View.VISIBLE);
-        startQrSession();
+        // 默认直接展示手机号验证码登录，扫码登录保留在右侧标签
+        setLoginMode(true);
     }
 
     private void hideLoginOverlay() {
         polling = false;
         qrSession++;
+        stopSmsCountdown();
+        smsSending = false;
+        smsLogging = false;
+        hideCaptchaOverlay();
+        if (smsLoginBtn != null) smsLoginBtn.setEnabled(true);
         if (loginOverlay != null) {
             loginOverlay.setVisibility(View.GONE);
         }
@@ -1249,6 +2044,13 @@ public class MainActivity extends Activity {
             return;
         }
 
+        if (session != qrSession) {
+            return;
+        }
+        completeLoginWithCookies(cookies);
+    }
+
+    private void completeLoginWithCookies(Map<String, String> cookies) {
         // 持久化（Keystore 加密）+ 同步到 WebView
         CookieVault.save(this, cookies);
         BiliAuth.syncToWebView(cookies);
@@ -1262,9 +2064,6 @@ public class MainActivity extends Activity {
         }
         final JSONObject userInfo = navData;
         mainHandler.post(() -> {
-            if (session != qrSession) {
-                return;
-            }
             polling = false;
             activeCookies.clear();
             activeCookies.putAll(cookies);
@@ -1343,11 +2142,11 @@ public class MainActivity extends Activity {
             }
             builder.setMessage(message.toString());
             builder.setPositiveButton("退出登录", (dialog, which) -> logout());
-            builder.setNeutralButton("重新扫码", (dialog, which) -> showLoginOverlay());
+            builder.setNeutralButton("重新登录", (dialog, which) -> showLoginOverlay());
             builder.setNegativeButton("关闭", null);
         } else {
             builder.setMessage("未登录");
-            builder.setPositiveButton("扫码登录", (dialog, which) -> showLoginOverlay());
+            builder.setPositiveButton("手机号验证码 / 扫码登录", (dialog, which) -> showLoginOverlay());
             builder.setNegativeButton("关闭", null);
         }
         builder.show();
@@ -1465,11 +2264,25 @@ public class MainActivity extends Activity {
         if (localUiLoaded && webView != null) {
             webView.evaluateJavascript("window.__onHostResume && window.__onHostResume('host')", null);
         }
+        if (pendingInstallUri != null && Build.VERSION.SDK_INT >= 26) {
+            try {
+                if (getPackageManager().canRequestPackageInstalls()) {
+                    Uri u = pendingInstallUri;
+                    pendingInstallUri = null;
+                    launchApkInstaller(u);
+                }
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
+        if (captchaOverlay != null && captchaOverlay.getVisibility() == View.VISIBLE) {
+            cancelCaptcha();
+            return;
+        }
         if (loginOverlay != null && loginOverlay.getVisibility() == View.VISIBLE) {
             hideLoginOverlay();
             return;

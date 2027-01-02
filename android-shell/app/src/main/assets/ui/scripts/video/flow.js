@@ -51,6 +51,7 @@ var flowNextBg = document.getElementById('flowNextBg');
 var flowNextTitle = document.getElementById('flowNextTitle');
 var flowNextMeta = document.getElementById('flowNextMeta');
 var flowHintEl = document.getElementById('flowHint');
+var flowSeekHudEl = document.getElementById('flowSeekHud');
 var flowCenterIcon = document.getElementById('flowCenterIcon');
 var flowCloseBtn = document.getElementById('flowClose');
 var flowLikeBtn = document.getElementById('flowLikeBtn');
@@ -76,9 +77,12 @@ var flowUpCache = {};
 var flowState = {
   open: false, list: [], index: 0, token: 0, playToken: 0,
   loading: false, exhausted: false, freshIdx: 0, seen: {}, emptyFetches: 0,
+  portraitPool: [], portraitSeen: {}, portraitRanked: false, portraitPopPage: 1,
+  portraitExhausted: false, portraitPromise: null, portraitDue: 1,
   animating: false, animToken: 0, hintTimer: 0, iconTimer: 0, enterTimer: 0,
   commentToken: 0, commentRaf: 0, commentGen: 0, commentPage: 1, commentCursor: null,
-  commentLoading: false, commentExhausted: false, commentSeen: {}, commentIndex: 0
+  commentLoading: false, commentExhausted: false, commentSeen: {}, commentIndex: 0,
+  pendingResumeTime: 0
 };
 function flowCurrentItem() { return flowState.list[flowState.index] || null; }
 function renderFlowActions() {
@@ -118,6 +122,7 @@ function closeFlowComments() {
   if (!flowCommentMaskEl || flowCommentMaskEl.hidden) return false;
   if (state.detailOpen && state.flowCommentCtx) closeCommentDetail(true);
   flowCommentMaskEl.classList.remove('show');
+  if (typeof updateCommentComposerBar === 'function') updateCommentComposerBar();
   flowState.commentToken += 1;
   flowState.commentGen += 1;
   flowState.commentRaf = 0;
@@ -199,7 +204,7 @@ function openFlowComments(item) {
   if (!item || !flowCommentMaskEl) return;
   if (!item.aid) { showToast('评论加载中，请稍候'); return; }
   if (state.detailOpen) closeCommentDetail(true);
-  state.flowCommentCtx = { aid: item.aid, ownerMid: item.ownerMid || 0, ownerName: item.owner || '' };
+  state.flowCommentCtx = { aid: item.aid, bvid: item.bvid || '', title: item.title || '', pic: item.pic || '', ownerMid: item.ownerMid || 0, ownerName: item.owner || '' };
   state.rootMap = {};
   state.subCache = {};
   flowState.commentPage = 1;
@@ -214,6 +219,7 @@ function openFlowComments(item) {
   flowCommentMaskEl.hidden = false;
   void flowCommentMaskEl.offsetWidth;
   flowCommentMaskEl.classList.add('show');
+  if (typeof updateCommentComposerBar === 'function') updateCommentComposerBar();
   if (flowCommentScrollEl) flowCommentScrollEl.scrollTop = 0;
   if (flowCommentTotalEl) flowCommentTotalEl.textContent = '';
   flowCommentListEl.innerHTML = '<div class="p-loading"><span class="spinner"></span><span>评论加载中…</span></div>';
@@ -223,6 +229,10 @@ function openFlowComments(item) {
   enqueueRootPage(item.aid, 1, treeMode, 0, '').then(function (rec) {
     if (token !== flowState.commentToken || gen !== flowState.commentGen || !flowState.open || !flowCommentMaskEl || flowCommentMaskEl.hidden) return;
     var replies = (rec && rec.replies) || [];
+    if (typeof activityMergePinnedIntoList === 'function') {
+      activityMergePinnedIntoList(replies, item.aid);
+      if (typeof activityPinnedFirstSort === 'function') activityPinnedFirstSort(replies);
+    }
     var cursor = (rec && rec.cursor) || {};
     var total = cursor.all_count != null ? Number(cursor.all_count) : replies.length;
     item.replyCount = total;
@@ -415,11 +425,69 @@ function flowTogglePlay() {
   }
   flowFlashCenter(flowVideo.paused ? VP_ICON_PLAY : VP_ICON_PLAY);
 }
+/* 流视频竖屏补充：桌面推荐流几乎全是 16:9，按需从热门/排行榜挑出竖屏视频混排 */
+async function flowFetchPortraitSource() {
+  var token = flowState.token;
+  var list = [];
+  if (!flowState.portraitRanked) {
+    flowState.portraitRanked = true;
+    var rankData = await apiGet('https://api.bilibili.com/x/web-interface/ranking/v2', { rid: 0, type: 'all' }, { timeoutMs: 15000 });
+    if (token !== flowState.token || !flowState.open) return;
+    list = (rankData && rankData.list) || [];
+  } else {
+    var pn = flowState.portraitPopPage++;
+    if (pn > 5) { flowState.portraitExhausted = true; return; }
+    var popData = await apiGet('https://api.bilibili.com/x/web-interface/popular', { pn: pn, ps: 50 }, { timeoutMs: 15000 });
+    if (token !== flowState.token || !flowState.open) return;
+    list = (popData && popData.list) || [];
+    if (!list.length) { flowState.portraitExhausted = true; return; }
+  }
+  for (var i = 0; i < list.length; i++) {
+    var it = list[i];
+    if (!it || !it.bvid || it.is_ad || it.ad_info) continue;
+    var dim = it.dimension || {};
+    var w = Number(dim.width) || 0, h = Number(dim.height) || 0;
+    var rot = Number(dim.rotate) || 0;
+    if (rot === 90 || rot === 270) { var t = w; w = h; h = t; }
+    if (!(w > 0 && h > w)) continue;
+    if (flowState.seen[it.bvid] || flowState.portraitSeen[it.bvid]) continue;
+    flowState.portraitSeen[it.bvid] = true;
+    var v = normalizeVideo(it);
+    v._portrait = true;
+    flowState.portraitPool.push(v);
+  }
+}
+function flowEnsurePortraitPool() {
+  if (flowState.portraitPool.length >= 4 || flowState.portraitExhausted) return Promise.resolve();
+  if (flowState.portraitPromise) return flowState.portraitPromise;
+  var p = flowFetchPortraitSource().catch(function () {}).then(function () {
+    if (flowState.portraitPromise === p) flowState.portraitPromise = null;
+  });
+  flowState.portraitPromise = p;
+  return p;
+}
+function flowAppendPortraitIfDue() {
+  if (flowState.portraitDue > 0) flowState.portraitDue--;
+  if (flowState.portraitDue > 0) return false;
+  if (!flowState.portraitPool.length) return false;
+  var picked = null;
+  while (flowState.portraitPool.length) {
+    var cand = flowState.portraitPool.shift();
+    if (cand && cand.bvid && !flowState.seen[cand.bvid]) { picked = cand; break; }
+  }
+  flowState.portraitDue = 4;
+  if (!picked) return false;
+  flowState.seen[picked.bvid] = true;
+  picked._portrait = true;
+  flowState.list.push(picked);
+  return true;
+}
 async function flowFetchMore() {
   if (flowState.loading || flowState.exhausted) return;
   flowState.loading = true;
   try {
     flowState.freshIdx += 1;
+    var portraitTask = flowEnsurePortraitPool();
     var data = await apiGet('https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd', {
       web_location: 1430650,
       y_num: 4,
@@ -434,6 +502,7 @@ async function flowFetchMore() {
     }, { wbi: true, timeoutMs: 15000 });
     var items = (data && data.item) || [];
     if (!items.length) flowState.exhausted = true;
+    try { await portraitTask; } catch (e) {}
     var added = 0;
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
@@ -442,6 +511,7 @@ async function flowFetchMore() {
       flowState.seen[it.bvid] = true;
       flowState.list.push(normalizeVideo(it));
       added++;
+      if (flowAppendPortraitIfDue()) added++;
     }
     if (added > 0) flowState.emptyFetches = 0;
     else if (items.length > 0) {
@@ -458,6 +528,7 @@ async function flowFetchMore() {
 var flowProxyUrl = '';
 async function flowLoadVideo(item, token) {
   if (!item || !flowState.open) return;
+  flowHideSeekHud();
   flowShowLoading('加载中…');
   flowVideo.classList.remove('vp-video-ready');
   try { flowVideo.pause(); } catch (e) {}
@@ -496,9 +567,19 @@ async function flowLoadVideo(item, token) {
     if (!proxyUrl) proxyUrl = playUrls[0];
     if (flowProxyUrl && flowProxyUrl !== proxyUrl) releaseMediaProxyUrl(flowProxyUrl);
     flowProxyUrl = proxyUrl.indexOf('127.0.0.1:') >= 0 ? proxyUrl : '';
+    var resumeAt = Number(flowState.pendingResumeTime) || 0;
+    flowState.pendingResumeTime = 0;
     flowVideo.src = proxyUrl;
     flowVideo.currentTime = 0;
     flowVideo.load();
+    if (resumeAt > 0.3 && token === flowState.playToken) {
+      var applyResume = function () {
+        if (token !== flowState.playToken || !flowState.open) return;
+        try { flowVideo.currentTime = resumeAt; } catch (e) {}
+      };
+      if (flowVideo.readyState >= 1) applyResume();
+      else flowVideo.addEventListener('loadedmetadata', applyResume, { once: true });
+    }
     var p = flowVideo.play();
     if (p && p.catch) p.catch(function () {});
     setTimeout(flowPrefetchNext, 700);
@@ -589,16 +670,50 @@ function flowTryPrev() {
   if (flowState.index <= 0) { flowSnapBack(); return; }
   flowAnimateTo(-1);
 }
+/* 从普通视频播放页一键切到流视频：沿用当前视频信息与播放进度 */
+function openFlowFromCurrentVideo() {
+  var view = (typeof state !== 'undefined' && state.videoData) ? state.videoData : null;
+  if (!view || !view.bvid) { showToast('视频信息加载中，请稍候'); return; }
+  var cur = 0;
+  try { cur = Number(videoEl.currentTime) || 0; } catch (e) {}
+  var st = view.stat || {};
+  var owner = view.owner || {};
+  var item = {
+    bvid: state.currentBvid || view.bvid,
+    aid: view.aid || 0,
+    cid: view.cid || 0,
+    title: view.title || '',
+    pic: httpsUrl(view.pic || ''),
+    owner: owner.name || '',
+    ownerMid: owner.mid || 0,
+    ownerFace: httpsUrl(owner.face || ''),
+    views: st.view || 0,
+    danmaku: st.danmaku || 0,
+    duration: view.duration || 0,
+    like: st.like || 0,
+    coin: st.coin || 0,
+    fav: st.favorite || 0,
+    replyCount: st.reply || 0,
+    resumeTime: cur,
+    _viewLoaded: true
+  };
+  if (state.overlayOpen) {
+    if (typeof player !== 'undefined' && player.fullscreen && typeof setFullscreen === 'function') setFullscreen(false);
+    closeVideoOverlay();
+  }
+  enterFlowMode(item);
+}
 function enterFlowMode(video) {
   if (!video || !video.bvid) return;
   var item = {
     bvid: video.bvid, aid: video.aid || 0, cid: video.cid || 0,
     title: video.title || '', pic: video.pic || '',
-    owner: video.owner || '', ownerMid: video.ownerMid || 0,
+    owner: video.owner || '', ownerMid: video.ownerMid || 0, ownerFace: video.ownerFace || '',
     views: video.views || 0, danmaku: video.danmaku || 0, duration: video.duration || 0,
     like: video.like || 0, coin: video.coin || 0, fav: video.fav || 0,
-    replyCount: video.replyCount || 0, _viewLoaded: false
+    replyCount: video.replyCount || 0, _viewLoaded: !!video._viewLoaded
   };
+  flowState.pendingResumeTime = Number(video.resumeTime) || 0;
   flowState.open = true;
   flowState.token += 1;
   flowState.playToken += 1;
@@ -608,6 +723,13 @@ function enterFlowMode(video) {
   flowState.exhausted = false;
   flowState.emptyFetches = 0;
   flowState.freshIdx = 0;
+  flowState.portraitPool = [];
+  flowState.portraitSeen = {};
+  flowState.portraitRanked = false;
+  flowState.portraitPopPage = 1;
+  flowState.portraitExhausted = false;
+  flowState.portraitPromise = null;
+  flowState.portraitDue = 1;
   flowState.list = [item];
   flowState.index = 0;
   flowState.seen = {};
@@ -628,7 +750,7 @@ function enterFlowMode(video) {
     flowTrack.style.transform = 'translate3d(0,0,0)';
   }
   flowRenderSlides();
-  flowShowHint('上滑切换 · 点击暂停', 2400);
+  flowShowHint('上滑切换 · 点击暂停 · 横滑快进/快退', 2800);
   if (typeof releaseAllVideoPrefetch === 'function') releaseAllVideoPrefetch();
   flowPrefetchNext();
   flowLoadVideo(item, ++flowState.playToken);
@@ -644,6 +766,8 @@ function closeFlowMode() {
   flowState.token += 1;
   flowState.playToken += 1;
   flowState.animToken += 1;
+  flowState.pendingResumeTime = 0;
+  flowHideSeekHud();
   clearTimeout(flowState.hintTimer);
   clearTimeout(flowState.iconTimer);
   clearTimeout(flowState.enterTimer);
@@ -667,14 +791,44 @@ function closeFlowMode() {
   flowHideMask();
   return true;
 }
-/* 流视频竖向手势：跟手拖动 + 上下切换 + 单击暂停 */
-var flowTouch = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0, t: 0, dragging: false, axis: 0 };
+/* 流视频手势：竖向跟手切换 + 单击暂停 + 横向拖动快进/快退 */
+var flowTouch = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0, t: 0, dragging: false, axis: 0, seeking: false, seekBase: 0, seekTarget: 0, seekSpan: 0 };
 function flowTouchPoint(e) {
   if (!e.touches) return null;
   for (var i = 0; i < e.touches.length; i++) {
     if (e.touches[i].identifier === flowTouch.id) return e.touches[i];
   }
   return e.touches[0] || null;
+}
+function flowFormatSeekTime(sec) {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  function p(x) { return x < 10 ? '0' + x : String(x); }
+  return h > 0 ? (h + ':' + p(m) + ':' + p(s)) : (p(m) + ':' + p(s));
+}
+function flowHideSeekHud() {
+  if (flowSeekHudEl) flowSeekHudEl.hidden = true;
+}
+function flowShowSeekHud(target, base) {
+  if (!flowSeekHudEl) return;
+  var dur = Number(flowVideo && flowVideo.duration);
+  var delta = Math.round(target - base);
+  var label = delta === 0 ? '进度不变' : (delta > 0 ? '快进 +' + delta + 's' : '快退 ' + delta + 's');
+  var cur = '目标 ' + flowFormatSeekTime(target) + (isFinite(dur) && dur > 0 ? ' / ' + flowFormatSeekTime(dur) : '');
+  flowSeekHudEl.innerHTML = esc(label) + '<small>' + esc(cur) + '</small>';
+  flowSeekHudEl.hidden = false;
+}
+function flowUpdateHorizontalSeek(dx) {
+  if (!flowVideo || !isFinite(flowVideo.duration) || flowVideo.duration <= 0) return;
+  if (!flowTouch.seekSpan) {
+    flowTouch.seekSpan = Math.max(30, Math.min(180, flowVideo.duration * 0.2));
+  }
+  var width = Math.max(1, (flowOverlay && flowOverlay.clientWidth) || window.innerWidth || 360);
+  var delta = (dx / width) * flowTouch.seekSpan;
+  var target = Math.max(0, Math.min(flowVideo.duration, flowTouch.seekBase + delta));
+  flowTouch.seekTarget = target;
+  flowTouch.seeking = true;
+  flowShowSeekHud(target, flowTouch.seekBase);
 }
 if (flowOverlay) {
   flowOverlay.addEventListener('touchstart', function (e) {
@@ -689,6 +843,11 @@ if (flowOverlay) {
     flowTouch.t = performance.now();
     flowTouch.dragging = false;
     flowTouch.axis = 0;
+    flowTouch.seeking = false;
+    flowTouch.seekBase = flowVideo ? (Number(flowVideo.currentTime) || 0) : 0;
+    flowTouch.seekTarget = flowTouch.seekBase;
+    flowTouch.seekSpan = 0;
+    flowHideSeekHud();
   }, { passive: true });
   flowOverlay.addEventListener('touchmove', function (e) {
     if (!flowTouch.active) return;
@@ -702,6 +861,11 @@ if (flowOverlay) {
       flowTouch.axis = Math.abs(dy) >= Math.abs(dx) ? 'v' : 'h';
       if (flowTouch.axis === 'v') flowTouch.dragging = true;
     }
+    if (flowTouch.axis === 'h') {
+      if (e.cancelable) e.preventDefault();
+      flowUpdateHorizontalSeek(dx);
+      return;
+    }
     if (flowTouch.axis !== 'v') return;
     if (e.cancelable) e.preventDefault();
     var allow = dy < 0 ? !!flowState.list[flowState.index + 1] : (dy > 0 && flowState.index > 0);
@@ -713,9 +877,21 @@ if (flowOverlay) {
   flowOverlay.addEventListener('touchend', function () {
     if (!flowTouch.active) return;
     flowTouch.active = false;
-    if (!flowState.open) return;
+    if (!flowState.open) { flowHideSeekHud(); return; }
     var dx = flowTouch.dx, dy = flowTouch.dy;
     var dt = Math.max(1, performance.now() - flowTouch.t);
+    if (flowTouch.seeking && flowTouch.axis === 'h') {
+      var target = flowTouch.seekTarget;
+      var delta = Math.round(target - flowTouch.seekBase);
+      try { flowVideo.currentTime = target; } catch (e) {}
+      flowTouch.seeking = false;
+      flowHideSeekHud();
+      if (Math.abs(delta) >= 1) {
+        flowShowHint((delta > 0 ? '快进 ' : '快退 ') + Math.abs(delta) + 's', 1200);
+        flowFlashCenter(delta > 0 ? '⏩' : '⏪');
+      }
+      return;
+    }
     if (!flowTouch.dragging) {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && dt < 500) flowTogglePlay();
       return;
@@ -733,6 +909,8 @@ if (flowOverlay) {
     if (!flowTouch.active) return;
     flowTouch.active = false;
     flowTouch.dragging = false;
+    flowTouch.seeking = false;
+    flowHideSeekHud();
     if (flowState.open) flowSnapBack();
   }, { passive: true });
 }
